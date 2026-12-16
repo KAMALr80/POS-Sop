@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""Kirana POS server. Sirf Python 3.9+ chahiye, koi pip install nahi.
+
+    python server.py            # http://localhost:8000
+    python server.py --port 9000
+"""
+import argparse
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import socket
+import sys
+import threading
+import time
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qsl, urlparse
+
+import db
+import features
+import logic
+from logic import Err
+
+STATIC = os.path.join(db.BASE, "static")
+FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+         "/style.css": ("style.css", "text/css"),
+         "/advance.js": ("advance.js", "text/javascript"), "/qrcode.js": ("vendor/qrcode.js", "text/javascript")}
+MAX_BODY = 5 * 1024 * 1024
+FAILS = {}  # ip -> (count, locked_until)
+
+
+# ---------- login ----------
+def hash_pin(pin, salt):
+    return hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt), 200_000).hex()
+
+
+def th(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def check_pin(pin):
+    pin = str(pin or "")
+    if len(pin) < 4:
+        raise Err("PIN/password kam se kam 4 character ka rakho")
+    return pin
+
+
+def add_user(c, name, pin, role):
+    salt = secrets.token_hex(16)
+    return c.execute("INSERT INTO users(name,role,salt,pin_hash) VALUES(?,?,?,?)",
+                     (name, role, salt, hash_pin(pin, salt))).lastrowid
+
+
+def new_session(c, uid):
+    token = secrets.token_urlsafe(32)
+    c.execute("DELETE FROM sessions WHERE expires<?", (int(time.time()),))
+    c.execute("INSERT INTO sessions VALUES(?,?,?)", (th(token), uid, int(time.time()) + 14 * 3600))
+    u = c.execute("SELECT id,name,role FROM users WHERE id=?", (uid,)).fetchone()
+    return {"token": token, "user": dict(u)}
+
+
+def login(data, ip):
+    count, until = FAILS.get(ip, (0, 0))
+    if time.time() < until:
+        raise Err("Bahut galat koshish. 1 minute baad try karo.", 429)
+    with db.tx(write=True) as c:
+        u = c.execute("SELECT * FROM users WHERE name=? AND active=1", (str(data.get("name", "")).strip(),)).fetchone()
+        if u and hmac.compare_digest(u["pin_hash"], hash_pin(str(data.get("pin", "")), u["salt"])):
+            FAILS.pop(ip, None)
+            return new_session(c, u["id"])
+    count += 1
+    FAILS[ip] = (0, time.time() + 60) if count >= 8 else (count, 0)
+    raise Err("Naam ya PIN galat hai", 401)
+
+
+def users_list(c, user, q):
+    return logic.rows(c, "SELECT id,name,role,active FROM users ORDER BY id")
+
+
+def user_save(c, user, d):
+    uid = int(d.get("id") or 0)
+    role = "owner" if d.get("role") == "owner" else "cashier"
+    active = 0 if d.get("active") in (0, False, "0") else 1
+    if not uid:
+        name = logic.text(d.get("name"), "Naam", True, 30)
+        if c.execute("SELECT 1 FROM users WHERE name=?", (name,)).fetchone():
+            raise Err("Is naam ka user pehle se hai")
+        add_user(c, name, check_pin(d.get("pin")), role)
+        logic.audit(c, user, "naya user", f"{name} ({role})")
+    else:
+        if uid == user["id"] and (role != "owner" or not active):
+            raise Err("Apne aap ko band ya cashier nahi bana sakte")
+        t = logic.one(c, "SELECT name FROM users WHERE id=?", (uid,))
+        c.execute("UPDATE users SET role=?, active=? WHERE id=?", (role, active, uid))
+        logic.audit(c, user, "user badla", f"{t['name']}: {role}, {'chalu' if active else 'band'}"
+                    + (", naya PIN" if d.get("pin") else ""))
+        if d.get("pin"):
+            salt = secrets.token_hex(16)
+            c.execute("UPDATE users SET salt=?, pin_hash=? WHERE id=?", (salt, hash_pin(check_pin(d["pin"]), salt), uid))
+        if uid != user["id"]:
+            c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+    return {"ok": True}
+
+
+# ---------- routes: path -> (function, owner_only) ----------
+GET = {
+    "/api/items": (logic.items_list, False), "/api/customers": (logic.customers_list, False),
+    "/api/customer/ledger": (logic.customer_ledger, False), "/api/sale": (logic.sale_get, False),
+    "/api/sales": (logic.sales_list, False), "/api/held": (logic.held_list, False),
+    "/api/settings": (logic.settings_get, False),
+    "/api/shift": (features.shift_get, False), "/api/expenses": (features.expenses_list, False),
+    "/api/dashboard": (features.dashboard, True), "/api/reorder": (features.reorder, True),
+    "/api/expiring": (features.expiring, True), "/api/audit": (features.audit_list, True),
+    "/api/suppliers": (logic.suppliers_list, True), "/api/supplier/ledger": (logic.supplier_ledger, True),
+    "/api/purchases": (logic.purchases_list, True), "/api/report": (logic.report, True),
+    "/api/stock/history": (logic.stock_history, True), "/api/users": (users_list, True),
+}
+POST = {
+    "/api/shift/open": (features.shift_open, False), "/api/shift/close": (features.shift_close, False),
+    "/api/expense": (features.expense_add, False), "/api/expense/delete": (features.expense_delete, True),
+    "/api/expiry/clear": (features.expiry_clear, True),
+    "/api/sale": (logic.sale_create, False), "/api/held": (logic.held_save, False),
+    "/api/held/take": (logic.held_take, False), "/api/customer": (logic.customer_save, False),
+    "/api/customer/pay": (logic.customer_pay, False),
+    "/api/item": (logic.item_save, True), "/api/item/delete": (logic.item_delete, True),
+    "/api/items/import": (logic.items_import, True), "/api/stock/adjust": (logic.stock_adjust, True),
+    "/api/return": (logic.sale_return, True), "/api/supplier": (logic.supplier_save, True),
+    "/api/supplier/pay": (logic.supplier_pay, True), "/api/purchase": (logic.purchase_create, True),
+    "/api/purchase/cancel": (logic.purchase_cancel, True), "/api/settings": (logic.settings_save, True),
+    "/api/user": (user_save, True),
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "KiranaPOS"
+    timeout = 30
+
+    def log_message(self, *a):
+        pass
+
+    def send(self, status, body, ctype="application/json", extra=None):
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype != "application/octet-stream" else ""))
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def local(self):
+        return self.client_address[0] in ("127.0.0.1", "::1")
+
+    def token(self):
+        h = self.headers.get("Authorization", "")
+        return h[7:] if h.startswith("Bearer ") else ""
+
+    def user(self, c):
+        u = c.execute("SELECT u.id,u.name,u.role FROM sessions s JOIN users u ON u.id=s.user_id"
+                      " WHERE s.token_hash=? AND s.expires>? AND u.active=1", (th(self.token()), int(time.time()))).fetchone()
+        if not u:
+            raise Err("Dobara login karo", 401)
+        return dict(u)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n < 0 or n > MAX_BODY:
+            raise Err("Request bahut badi hai", 413)
+        if "application/json" not in self.headers.get("Content-Type", ""):
+            raise Err("JSON bhejo", 415)
+        d = json.loads(self.rfile.read(n) or b"{}")
+        if not isinstance(d, dict):
+            raise Err("Data galat hai")
+        return d
+
+    def run(self, method):
+        try:
+            url = urlparse(self.path)
+            path, query = url.path, dict(parse_qsl(url.query))
+            if method == "GET" and path in FILES:
+                name, ctype = FILES[path]
+                with open(os.path.join(STATIC, name), "rb") as f:
+                    return self.send(200, f.read(), ctype)
+            if method == "GET" and path == "/api/boot":
+                with db.tx() as c:
+                    n = c.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
+                    return self.send(200, {"setup": n == 0, "local": self.local(), "shop": logic.settings(c)["shop_name"]})
+            if method == "POST" and path == "/api/setup":
+                d = self.body()
+                if not self.local():
+                    raise Err("Pehli baar setup server wale computer par hi karo", 403)
+                with db.tx(write=True) as c:
+                    if c.execute("SELECT 1 FROM users").fetchone():
+                        raise Err("Setup ho chuka hai", 403)
+                    uid = add_user(c, logic.text(d.get("name"), "Naam", True, 30), check_pin(d.get("pin")), "owner")
+                    logic.settings_save(c, {"id": uid}, {k: d[k] for k in ("shop_name", "gstin", "scheme") if k in d})
+                    return self.send(200, new_session(c, uid))
+            if method == "POST" and path == "/api/login":
+                return self.send(200, login(self.body(), self.client_address[0]))
+            if method == "GET" and path == "/api/backup":
+                with db.tx() as c:
+                    if self.user(c)["role"] != "owner":
+                        raise Err("Sirf owner", 403)
+                p = db.backup("manual")
+                with open(p, "rb") as f:
+                    return self.send(200, f.read(), "application/octet-stream",
+                                     {"Content-Disposition": f'attachment; filename="{os.path.basename(p)}"'})
+            if method == "POST" and path == "/api/logout":
+                with db.tx(write=True) as c:
+                    c.execute("DELETE FROM sessions WHERE token_hash=?", (th(self.token()),))
+                return self.send(200, {"ok": True})
+            route = (GET if method == "GET" else POST).get(path)
+            if not route:
+                raise Err("Page nahi mila", 404)
+            fn, owner_only = route
+            data = query if method == "GET" else self.body()
+            with db.tx(write=method == "POST") as c:
+                u = self.user(c)
+                if owner_only and u["role"] != "owner":
+                    raise Err("Yeh sirf owner kar sakta hai", 403)
+                result = fn(c, u, data)
+            self.send(200, result)  # commit ke baad hi jawab
+        except Err as e:
+            self.send(e.status, {"error": str(e)})
+        except (ValueError, TypeError, AttributeError, KeyError):
+            traceback.print_exc()
+            self.send(400, {"error": "Data galat hai"})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            traceback.print_exc()
+            self.send(500, {"error": "Server mein dikkat. Server window mein detail dekho."})
+
+    def do_GET(self):
+        self.run("GET")
+
+    def do_POST(self):
+        self.run("POST")
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # Windows par SO_REUSEADDR do server ek port par chalne deta hai, isliye band
+    allow_reuse_address = os.name != "nt"
+
+
+def lan_ip():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+def auto_backup():
+    last_day = None
+    while True:
+        day = time.strftime("%Y%m%d")
+        try:
+            if day != last_day:
+                db.backup()
+                last_day = day
+        except Exception:
+            traceback.print_exc()
+        time.sleep(3600)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--host", default="0.0.0.0")
+    a = ap.parse_args()
+    db.init()
+    try:
+        srv = Server((a.host, a.port), Handler)
+    except OSError:
+        sys.exit(f"Port {a.port} busy hai. Kya POS pehle se chal raha hai?")
+    threading.Thread(target=auto_backup, daemon=True).start()
+    print("=" * 56)
+    print(" Kirana POS chal raha hai. Is window ko band mat karna.")
+    print(f" Is computer par : http://localhost:{a.port}")
+    print(f" Doosre counter  : http://{lan_ip()}:{a.port}")
+    print("=" * 56, flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

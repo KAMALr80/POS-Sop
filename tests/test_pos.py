@@ -1,0 +1,148 @@
+"""Automatic test: python -m unittest discover -s tests  (asli data ko nahi chhoota, temp folder use karta hai)"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+TMP = tempfile.mkdtemp()
+os.environ["POS_DATA"] = TMP
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import db  # noqa: E402
+import server  # noqa: E402
+
+
+class POS(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        db.init()
+        cls.srv = server.Server(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.url = f"http://127.0.0.1:{cls.srv.server_port}/api/"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        shutil.rmtree(TMP, ignore_errors=True)
+
+    def call(self, path, body=None, token=None, status=200):
+        req = urllib.request.Request(self.url + path, data=None if body is None else json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+        try:
+            with urllib.request.urlopen(req) as r:
+                code, out = r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            code, out = e.code, json.loads(e.read())
+        self.assertEqual(code, status, f"{path}: {out}")
+        return out
+
+    def test_full_day(self):
+        T = self.call("setup", {"name": "Malik", "pin": "1234", "gstin": "27ABCDE1234F1Z5"})["token"]
+        self.call("setup", {"name": "x", "pin": "1234"}, status=403)
+        post = lambda p, b, s=200, t=None: self.call(p, b, t or T, s)
+        get = lambda p, s=200, t=None: self.call(p, None, t or T, s)
+        a = post("item", {"name": "Biscuit", "barcode": "890100", "price": "105", "mrp": "110", "cost": "84",
+                          "gst_rate": 5, "hsn": "1905", "opening_stock": "100"})["id"]
+        b = post("item", {"name": "Cheeni loose", "unit": "kg", "price": "44.50", "opening_stock": "50"})["id"]
+        post("item", {"name": "Mehenga", "price": "120", "mrp": "100"}, 400)
+        post("item", {"name": "Dup", "price": "1", "barcode": "890100"}, 400)
+        cust = post("customer", {"name": "Ramesh", "phone": "9876543210", "opening": "50"})["id"]
+
+        bill = {"request_id": "r1", "lines": [{"item_id": a, "qty": 2, "price": 105}, {"item_id": b, "qty": 1.25, "price": 44.5}],
+                "discount": 0, "cash": 166, "customer_id": cust, "credit": 100}
+        s = post("sale", bill)
+        # 210.00 + 55.63 = 265.63 -> 266.00
+        self.assertEqual((s["subtotal"], s["total"], s["roundoff"]), (26563, 26600, 37))
+        self.assertEqual((s["cgst"], s["sgst"], s["taxable"]), (500, 500, 25563))
+        self.assertTrue(s["invoice_no"].endswith("/000001"))
+        self.assertEqual(post("sale", bill)["id"], s["id"], "retry se double bill nahi")
+        post("sale", {**bill, "discount": 1}, 409)
+        post("sale", {**bill, "request_id": "r2", "cash": 1}, 400)
+        stock = {i["id"]: i["stock"] for i in get("items")}
+        self.assertEqual(stock, {a: 98000, b: 48750})
+
+        # partial return: pehle udhaar ghatega; phir baaki poora -> total bilkul barabar
+        line_a, line_b = s["lines"][0]["id"], s["lines"][1]["id"]
+        r1 = post("return", {"sale_id": s["id"], "qty": {line_a: 1}, "reason": "kharab"})
+        self.assertEqual((r1["total"], r1["credit"], r1["cash"]), (10500, 10500, 0))
+        post("return", {"sale_id": s["id"], "qty": {line_a: 2}, "reason": "x"}, 400)
+        r2 = post("return", {"sale_id": s["id"], "qty": {line_a: 1, line_b: 1.25}, "reason": "cancel"})
+        self.assertEqual(r1["total"] + r2["total"], s["total"])
+        self.assertEqual({i["id"]: i["stock"] for i in get("items")}, {a: 100000, b: 50000})
+        rep = get("report")
+        self.assertEqual((rep["profit"], sum(g["amount"] for g in rep["gst"]), rep["gst"][-1]["cgst"]), (0, 0, 0))
+
+        # purchase + weighted average + supplier khata
+        sup = post("supplier", {"name": "Gupta Traders"})["id"]
+        p = post("purchase", {"supplier_id": sup, "bill_no": "G1", "paid": 500, "lines": [{"item_id": a, "qty": 100, "cost": 90}]})
+        self.assertEqual(get("suppliers")[0]["balance"], 900000 - 50000)
+        item = next(i for i in get("items") if i["id"] == a)
+        self.assertEqual((item["cost"], item["stock"]), (8700, 200000))
+        post("purchase", {"supplier_id": sup, "bill_no": "G1", "lines": [{"item_id": a, "qty": 1, "cost": 1}]}, 400)
+        post("purchase/cancel", {"id": p["id"]})
+
+        # cashier ki limit
+        post("user", {"name": "Raju", "pin": "5555", "role": "cashier"})
+        C = self.call("login", {"name": "raju", "pin": "5555"})["token"]
+        self.assertNotIn("cost", get("items", t=C)[0])
+        get("report", 403, C)
+        post("item", {"name": "z", "price": 1}, 403, C)
+        self.call("items", status=401)
+
+        # CSV import: galti par kuch bhi save nahi
+        post("items/import", {"rows": [{"name": "Naya", "price": "10"}, {"name": "Bad", "price": "abc"}]}, 400)
+        self.assertEqual(len(get("items")), 2)
+
+        # 8 counter se ek saath 80 bill: number lagataar, stock sahi
+        before = next(i for i in get("items") if i["id"] == a)["stock"]
+        one = lambda n: post("sale", {"request_id": f"c{n}", "counter": f"C{n % 8}", "cash": 105,
+                                      "lines": [{"item_id": a, "qty": 1, "price": 105}]})["invoice_no"]
+        with ThreadPoolExecutor(8) as ex:
+            numbers = list(ex.map(one, range(80)))
+        self.assertEqual(sorted(int(n.split("/")[1]) for n in numbers), list(range(2, 82)))
+        self.assertEqual(next(i for i in get("items") if i["id"] == a)["stock"], before - 80000)
+        self.assertTrue(os.path.getsize(db.backup("test")) > 0)
+
+    def test_galla_expenses_alerts(self):
+        with db.tx(write=True) as c:
+            if not c.execute("SELECT 1 FROM users WHERE name='Malik'").fetchone():
+                server.add_user(c, "Malik", "1234", "owner")
+                c.execute("UPDATE settings SET value='27ABCDE1234F1Z5' WHERE key='gstin'")
+        login = self.call("login", {"name": "Malik", "pin": "1234"})
+        T = login["token"]
+        post = lambda p, b, s=200, t=None: self.call(p, b, t or T, s)
+        get = lambda p, s=200, t=None: self.call(p, None, t or T, s)
+        post("user", {"name": "Sonu", "pin": "7777", "role": "cashier"})
+        C = self.call("login", {"name": "Sonu", "pin": "7777"})["token"]
+        item = post("item", {"name": "Doodh", "price": "30", "min_stock": "5", "opening_stock": "6"})["id"]
+        post("shift/open", {"opening": 500}, t=C)
+        post("shift/open", {"opening": 1}, 400, C)
+        post("sale", {"request_id": "g1", "cash": 90, "lines": [{"item_id": item, "qty": 3, "price": 30}]}, t=C)
+        post("expense", {"amount": 40, "category": "chai-paani", "mode": "cash"}, t=C)
+        post("expense", {"amount": 100, "category": "bijli", "mode": "upi"}, t=C)
+        self.assertEqual(get("shift", t=C)["current"]["cash"]["expected"], 55000)
+        self.assertEqual(post("shift/close", {"counted": 540}, t=C)["difference"], -1000)
+        self.assertIn("galla farak", [a["action"] for a in get("audit")])
+        get("audit", 403, C)
+        get("dashboard", 403, C)
+        r = next(x for x in get("reorder") if x["name"] == "Doodh")
+        self.assertEqual((r["stock"], r["order"] > 0), (3000, True))
+        sup = post("supplier", {"name": "Dairy"})["id"]
+        post("purchase", {"supplier_id": sup, "lines": [{"item_id": item, "qty": 5, "cost": 25, "expiry": "2020-01-01"}]})
+        lot = get("expiring")[0]
+        self.assertEqual(lot["name"], "Doodh")
+        post("expiry/clear", {"id": lot["id"]})
+        self.assertEqual(get("expiring"), [])
+        post("settings", {"upi_id": "galat"}, 400)
+        self.assertGreaterEqual(get("dashboard")["today"], 9000)
+        self.assertGreaterEqual(get("report")["expenses"], 14000)
+
+
+if __name__ == "__main__":
+    unittest.main()
