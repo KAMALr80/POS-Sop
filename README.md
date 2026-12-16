@@ -1,88 +1,79 @@
 # Kirana POS
 
-Kirana / general store ke liye offline POS: billing, GST, stock, purchase, udhaar khata, reports aur kai counter. Sirf Python chahiye, koi `pip install` nahi.
+Offline, multi-counter point of sale for grocery and general stores: billing, barcodes, GST, inventory, payments, customers and reports. Needs only Python. No `pip install`, no monthly fee, no internet.
 
 ## Features
-- Barcode billing, loose maal, discount, Cash / UPI / Card / Udhaar, bill hold, return (credit note)
-- GST tax invoice / bill of supply, HSN summary, 58mm / 80mm / A4 print
-- Stock, purchase, supplier khata, udhaar khata, WhatsApp reminder
-- Dashboard, reports, gross aur net profit
-- Galla (shift) khulna-band hona aur farak, roz ke kharche
-- Payment screen par amount wala UPI QR
-- Kya mangana hai (bikri ke hisaab se), expiry alert
-- Owner / cashier login, audit log, roz ka backup
+| Area | What you get |
+|---|---|
+| Billing | Barcode scan, loose goods, discount, split payment (Cash / UPI / Card / Credit), hold and resume, returns with credit note |
+| Barcodes | A barcode is generated for every item that has none; sticker printing on 50x25 mm, 38x25 mm or A4 |
+| Offers | Dated offer price, bulk (wholesale) price, loyalty points |
+| Payments | UPI QR with the bill amount, transaction reference, day book of all money in and out |
+| Inventory | Stock, purchases, stock take by scanning, reorder suggestions, expiry alerts |
+| Customers | Credit ledger, points, purchase history, WhatsApp reminder |
+| Suppliers | Purchase entry, supplier ledger and payments |
+| Reports | Dashboard, sales, profit, GST and HSN, category, brand, busiest hours, monthly trend, slow stock |
+| Control | Owner and cashier logins, cash register shifts, expenses, audit log, daily backup |
+| Customer screen | Second display showing the bill and UPI QR |
 
-## Code ka dhaancha
-| File | Kaam |
+## Install (server computer only)
+1. Install Python 3.9 or newer from https://www.python.org/downloads/. On Windows tick **Add python.exe to PATH**.
+2. Download this repository (Code > Download ZIP, or `git clone`) to a permanent folder such as `D:\pos`.
+3. Windows: double-click `start-windows.bat`. Linux / Mac: `./start.sh`.
+4. Keep that window open. Open `http://localhost:8000` and create the owner account.
+
+To start with the computer: press `Win+R`, type `shell:startup`, and put a shortcut to `start-windows.bat` there.
+
+**Updating from an older copy:** stop the server, keep your `data` folder, replace the other files and start again. The database upgrades itself.
+
+## Add more counters
+- Connect every device to the same router.
+- Open the "Other counters" address shown in the server window.
+- Allow Python through Windows Firewall for **private networks** only.
+- Reserve a fixed IP for the server computer in your router.
+- Give each counter its own name under Settings.
+
+## First-day setup
+1. **Settings:** shop details, GSTIN, GST type, printer paper, UPI ID, loyalty points.
+2. **Settings > Staff:** one login per cashier.
+3. **Inventory:** add items one by one, or import a CSV (export first to get the format). Keep the barcode column as **Text** in Excel.
+4. Confirm each item's **GST % and HSN** with your accountant. The software does not choose rates.
+5. **Customers:** add existing credit balances as opening credit.
+
+## Barcodes and labels
+- Leave the barcode blank when adding an item and one is created (in-store EAN-13 starting with 2). Packs that already have a barcode: scan it into the field instead.
+- After saving an item or a purchase you are offered labels. The **Labels** screen prints any item at any time.
+- Print at 100% scale with margins set to None. Scan one test sticker before printing a batch.
+
+## Scanner, printer, customer screen
+- Any USB scanner that types like a keyboard and sends Enter.
+- Install the printer driver. In the print dialog set margins to None and turn off headers and footers. For printing without a dialog, add `--kiosk-printing` to the Chrome shortcut target.
+- **Customer screen:** open it from the menu on the billing computer and drag the window to the second monitor. It does not work on a separate device.
+
+## Keys
+F2 scan box · F9 payment · F4 hold · Enter add item · Esc close
+
+## Backup and restore
+Data is in `data/pos.db`, with daily copies in `data/backups/`. Once a week use Settings > Download backup and keep the file on a pen drive. To restore: stop the server, move `pos.db`, `pos.db-wal` and `pos.db-shm` out of `data`, copy the backup there as `pos.db`, start again.
+
+## Limits
+- The connection is plain HTTP: use only your own password-protected WiFi and never expose it to the internet.
+- UPI and card payments are **not** verified automatically; check your payment app or card machine. No payment gateway is connected.
+- CGST + SGST only. No IGST, e-invoice, e-way bill or GST portal filing.
+- No direct weighing scale or cash drawer connection. Single shop, not a chain.
+- If the server computer is off, all counters stop. A UPS is recommended.
+
+## Code
+| File | Purpose |
 |---|---|
 | `server.py` | Web server, login, permissions |
-| `logic.py` | Billing, stock, purchase, khata, reports |
-| `features.py` | Galla, kharche, dashboard, reorder, expiry, audit |
-| `db.py` | SQLite schema, backup |
+| `logic.py` | Billing, stock, purchase, ledgers, reports |
+| `features.py` | Cash register, expenses, dashboard, reorder, expiry, audit |
+| `more.py` | Stock take, analytics, day book, customer profile |
+| `db.py` | SQLite schema, upgrades, backup |
 | `static/` | Screens (plain JavaScript) |
-| `tests/` | Automatic tests |
 
-Ek computer **server** hota hai. Baaki counter (computer, tablet, mobile) usi WiFi/LAN par browser se judte hain. Internet ki zaroorat nahi.
+## Tests
+`python -m unittest discover -s tests` (never touches real data).
 
-## 1. Install (sirf server computer par)
-1. https://www.python.org/downloads/ se Python 3 (3.9 ya naya) install karo. Windows par install ke time **"Add python.exe to PATH"** tick karo.
-2. GitHub se Code > Download ZIP karke (ya `git clone`) kisi pakki jagah rakho, jaise `D:\pos` (Downloads ya Program Files mein nahi).
-3. Windows: `start-windows.bat` double-click. Linux/Mac: `./start.sh`
-4. Kaali window mein do address dikhenge. **Is window ko band mat karna.**
-5. Server computer par `http://localhost:8000` kholo aur owner account banao.
-
-Computer chalu hote hi POS chale, iske liye `Win+R`, `shell:startup` likho aur us folder mein `start-windows.bat` ka shortcut rakho.
-
-## 2. Doosre counter jodna
-- Sab device usi router par hon.
-- Server window mein "Doosre counter" wala address (jaise `http://192.168.1.10:8000`) browser mein kholo.
-- Windows Firewall pooche to sirf **Private networks** allow karo. Shop ka WiFi Windows mein "Private" set hona chahiye.
-- Router settings mein server computer ka IP fix (DHCP reservation) kar do, warna address badal sakta hai.
-- Har counter par Settings > "Counter ka naam" alag rakho.
-
-## 3. Pehle din ka setup
-1. **Settings:** dukaan ka naam, pata, GSTIN, state, GST type, printer paper.
-2. **Settings > Staff:** har cashier ka alag login.
-3. **Items:** ek-ek karke, ya CSV se. Format ke liye ek item banao, "CSV export" karo, usi file mein baaki bharo aur import karo. Excel mein barcode column ko **Text** rakho, warna number bigad jata hai.
-4. **GST % aur HSN:** har item ka apne CA ya supplier ke bill se confirm karke daalo. Software khud rate nahi lagata.
-5. **Udhaar khata:** purane customer "Purana udhaar" ke saath jodo.
-
-## 4. Roz ka kaam
-| Key | Kaam |
-|---|---|
-| F2 | Item search / scan box |
-| Enter | Item jodo |
-| F9 | Payment |
-| F4 | Bill hold |
-| Esc | Window band |
-
-- **Barcode scanner:** koi bhi USB scanner jo keyboard ki tarah kaam kare aur scan ke baad Enter bheje.
-- **Loose maal:** unit `kg` / `ltr` rakho. Item jodte hi qty box khulta hai (250 gram = 0.25).
-- **Return / cancel:** Purane bill > Kholo > Return (sirf owner). Credit note banta hai, bill delete nahi hota.
-- **Maal aaya:** Purchase screen. Stock, kharid rate (average) aur supplier khata apne aap update.
-
-## Advance features
-- **Galla:** "Galla" screen par din shuru mein opening cash daalo, ant mein gina hua cash. Farak apne aap dikhega aur audit log mein jayega. Har user ka alag galla.
-- **UPI QR:** Settings mein UPI ID daalo. QR payment confirm **nahi** karta, apne UPI app mein dekho.
-- **Expiry:** purchase entry mein expiry date bharo. 30 din pehle list mein aayega.
-- **Mangana hai:** 30 din ki bikri se andaaza, 15 din ke stock ka suggestion.
-
-## 5. Printer
-Printer ka driver install karke default banao. Print dialog mein margins "None", headers/footers band.
-Bina dialog ke print ke liye Chrome shortcut ke Target ke aakhir mein `--kiosk-printing` jodo (pehle saari Chrome windows band karo).
-
-## 6. Backup aur restore
-- Data: `data/pos.db`. Roz ka backup: `data/backups/`.
-- Yeh backup usi computer par hai. **Har hafte** Settings > "Backup download" karke pendrive par rakho.
-- Restore: server band karo, `data` folder mein `pos.db`, `pos.db-wal`, `pos.db-shm` ko hata kar alag rakho, backup file ko `pos.db` naam se wahan copy karo, server chalu karo.
-
-## 7. Seemayein
-- Sirf apne password wale WiFi par chalao. Connection HTTP hai, **internet par expose mat karna** (port forwarding nahi). Customer WiFi alag rakho.
-- Sirf shop ke state ka GST (CGST + SGST). IGST, e-invoice, e-way bill aur GST portal par filing nahi hai. HSN CSV apne CA ko do.
-- Weighing scale aur cash drawer ka direct connection nahi hai.
-- Server computer band = saare counter band. UPS lagana achha rahega.
-
-## Test
-`python -m unittest discover -s tests` (asli data ko nahi chhoota).
-
-QR code: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase (MIT), `static/vendor/`.
+Third-party code in `static/vendor/`, both MIT: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase, [JsBarcode](https://github.com/lindell/JsBarcode) by Johan Lindell.

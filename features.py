@@ -1,15 +1,15 @@
-"""Advance features: galla (shift), kharche, dashboard, reorder, expiry, audit."""
+"""Cash register shifts, expenses, dashboard, reorder, expiry, audit."""
 from datetime import date, timedelta
 
 from db import now
 from logic import Err, audit, daterange, half_up, one, paise, rows, text
 
-EXPENSE_CATEGORIES = ("kiraya", "bijli", "salary", "transport", "chai-paani", "repair", "other")
+EXPENSE_CATEGORIES = ("rent", "electricity", "salary", "transport", "refreshments", "repair", "other")
 
 
-# ---------- galla / shift ----------
+# ---------- cash register / shift ----------
 def shift_cash(c, shift):
-    """Shift ke dauran is user ke galle mein cash ka aana-jaana."""
+    """Cash in and out of this user's drawer during the shift."""
     a = (shift["user_id"], shift["opened"], shift["closed"] or "9999")
 
     def total(table, col, extra=""):
@@ -47,7 +47,7 @@ def shift_get(c, user, q):
 
 def shift_open(c, user, d):
     if open_shift(c, user):
-        raise Err("Aapka galla pehle se khula hai")
+        raise Err("Your register is already open")
     c.execute("INSERT INTO shifts(user_id,opened,opening) VALUES(?,?,?)",
               (user["id"], now(), paise(d.get("opening"), "Opening cash")))
     return {"ok": True}
@@ -56,20 +56,20 @@ def shift_open(c, user, d):
 def shift_close(c, user, d):
     cur = open_shift(c, user)
     if not cur:
-        raise Err("Koi galla khula nahi hai")
+        raise Err("No register is open")
     if d.get("counted") in (None, ""):
-        raise Err("Galle ka cash gin kar daalo")
+        raise Err("Count the drawer and enter the cash")
     counted = paise(d.get("counted"), "Cash")
     cur["closed"] = now()
     expected = shift_cash(c, cur)["expected"]
     c.execute("UPDATE shifts SET closed=?, expected=?, counted=?, note=? WHERE id=?",
               (cur["closed"], expected, counted, text(d.get("note")), cur["id"]))
     if counted != expected:
-        audit(c, user, "galla farak", f"Hona chahiye ₹{expected / 100:.2f}, gina ₹{counted / 100:.2f}")
+        audit(c, user, "register difference", f"Expected ₹{expected / 100:.2f}, counted ₹{counted / 100:.2f}")
     return {"expected": expected, "counted": counted, "difference": counted - expected}
 
 
-# ---------- kharche ----------
+# ---------- expenses ----------
 def expense_add(c, user, d):
     cat = d.get("category") if d.get("category") in EXPENSE_CATEGORIES else "other"
     mode = d.get("mode") if d.get("mode") in ("cash", "upi", "bank") else "cash"
@@ -81,7 +81,7 @@ def expense_add(c, user, d):
 def expense_delete(c, user, d):
     e = one(c, "SELECT * FROM expenses WHERE id=? AND deleted=0", (int(d.get("id") or 0),))
     c.execute("UPDATE expenses SET deleted=1 WHERE id=?", (e["id"],))
-    audit(c, user, "kharcha hataya", f"{e['category']} ₹{e['amount'] / 100:.2f} {e['note']}")
+    audit(c, user, "expense deleted", f"{e['category']} ₹{e['amount'] / 100:.2f} {e['note']}")
     return {"ok": True}
 
 
@@ -96,7 +96,7 @@ def expenses_list(c, user, q):
 
 # ---------- reorder / expiry / dashboard ----------
 def sold_since(c, since):
-    """item_id -> net biki qty (milli)."""
+    """item_id -> net quantity sold (milli)."""
     out = {r["item_id"]: r["q"] for r in c.execute(
         "SELECT l.item_id, SUM(l.qty) q FROM sale_lines l JOIN sales s ON s.id=l.sale_id"
         " WHERE date(s.ts)>=? GROUP BY l.item_id", (since,))}
@@ -107,7 +107,7 @@ def sold_since(c, since):
 
 
 def reorder(c, user, q):
-    """Pichhle 30 din ki bikri se: kya kab khatam hoga aur kitna mangana hai (15 din ka)."""
+    """From the last 30 days of sales: what runs out when, and how much to order (15 days)."""
     today = date.today()
     sold = sold_since(c, (today - timedelta(days=29)).isoformat())
     first = c.execute("SELECT MIN(date(ts)) d FROM sales").fetchone()["d"]

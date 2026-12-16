@@ -1,5 +1,5 @@
 "use strict";
-/* Kirana POS front-end. Koi library nahi. Text hamesha textContent se lagta hai (XSS safe). */
+/* Kirana POS front-end. Text is always set through textContent (XSS safe). */
 const $ = s => document.querySelector(s);
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
@@ -35,13 +35,13 @@ async function api(path, body) {
       method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined,
       headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
     });
-  } catch { throw new Error("Server se connection nahi ho raha. WiFi aur server computer check karo."); }
+  } catch { throw new Error("Cannot reach the server. Check the WiFi and the server computer."); }
   const d = await r.json().catch(() => ({}));
   if (r.status === 401 && path !== "login") { signOut(); }
   if (!r.ok) throw new Error(d.error || "Error " + r.status);
   return d;
 }
-/* kisi bhi action ko chalao; galti toast mein, double click band */
+/* run any action: show errors as a toast, block double clicks */
 const act = fn => async ev => {
   if (ev && ev.preventDefault) ev.preventDefault();
   const btn = ev && ev.submitter || (ev && ev.currentTarget instanceof HTMLButtonElement ? ev.currentTarget : null);
@@ -52,7 +52,7 @@ const act = fn => async ev => {
 
 function modal(title, ...kids) {
   $("#modal").replaceChildren(h("div", {}, h("div", { class: "row" }, h("h2", { class: "grow" }, title),
-    h("button", { onclick: closeModal }, "Band (Esc)")), ...kids));
+    h("button", { onclick: closeModal }, "Close (Esc)")), ...kids));
   $("#modal").hidden = false;
   const first = $("#modal input, #modal select"); if (first) first.focus();
 }
@@ -71,7 +71,7 @@ function form(fields, submitText, onSubmit) {
   return h("form", { onsubmit: act(async () => onSubmit(Object.fromEntries(Object.entries(inputs).map(([k, e]) => [k, e.value])))) },
     h("div", { class: "form" }, els), h("button", { class: "pri", type: "submit" }, submitText));
 }
-function table(heads, rows, empty = "Abhi kuch nahi hai") {
+function table(heads, rows, empty = "Nothing here yet") {
   if (!rows.length) return h("p", { class: "mut" }, empty);
   const right = heads.map(x => x.startsWith(">"));
   return h("div", { class: "scroll" }, h("table", {},
@@ -101,10 +101,10 @@ function parseCSV(text) {
   return body.map(r => Object.fromEntries(keys.map((k, i) => [k, (r[i] || "").trim()])));
 }
 
-/* search box with suggestions; Enter = exact barcode ya pehla match */
+/* search box with suggestions; Enter = exact barcode or first match */
 function itemFinder(items, onPick, id) {
   let sel = 0, list = [];
-  const input = h("input", { id, placeholder: "Barcode scan karo ya item ka naam likho (F2)", autocomplete: "off" });
+  const input = h("input", { id, placeholder: "Scan a barcode or type an item name (F2)", autocomplete: "off" });
   const box = h("div", { class: "sug", hidden: true });
   const pick = it => { input.value = ""; box.hidden = true; onPick(it); };
   const draw = () => {
@@ -126,7 +126,7 @@ function itemFinder(items, onPick, id) {
       const v = input.value.trim(); if (!v) return;
       const exact = items.find(i => i.barcode === v);
       if (exact) pick(exact);
-      else if (/^\d{6,}$/.test(v)) { toast("Barcode " + v + " kisi item par nahi hai", true); input.select(); }
+      else if (/^\d{6,}$/.test(v)) { toast("No item has barcode " + v, true); input.select(); }
       else if (list[sel]) pick(list[sel]);
     } else if (e.key === "Escape") { box.hidden = true; }
   };
@@ -134,15 +134,29 @@ function itemFinder(items, onPick, id) {
   return h("div", { class: "find" }, input, box);
 }
 
+/* Same rules as best_price() in more.py. qty in units. */
+function bestPrice(it, qty) {
+  const d = today(); let p = it.price;
+  if (it.offer_price && (it.offer_from || d) <= d && d <= (it.offer_to || d)) p = Math.min(p, it.offer_price);
+  if (it.bulk_qty && it.bulk_price && Math.round(qty * 1000) >= it.bulk_qty) p = Math.min(p, it.bulk_price);
+  return p;
+}
+/* customer-facing screen (/display) reads this from the same computer */
+function publishDisplay() {
+  const t = totals();
+  store.set("pos_display", JSON.stringify({ shop: shop.shop_name || "", upi: shop.upi_id || "", total: t.total, discount: t.disc,
+    lines: cart.lines.map(l => ({ name: l.name, qty: l.qty, unit: l.unit, price: l.price, amount: lineAmt(l) })) }));
+}
+
 /* ---------- billing ---------- */
 const newCart = () => ({ lines: [], discount: "", customer_id: "", rid: uid() });
 let cart = newCart();
 try { cart = JSON.parse(store.get("pos_cart")) || cart; } catch {}
-const saveCart = () => store.set("pos_cart", JSON.stringify(cart));
+const saveCart = () => { store.set("pos_cart", JSON.stringify(cart)); publishDisplay(); };
 const lineAmt = l => Math.floor((Math.round(l.qty * 1000) * Math.round(l.price * 100) + 500) / 1000) || 0;
 function totals() {
   const sub = cart.lines.reduce((a, l) => a + lineAmt(l), 0);
-  const disc = Math.round((+cart.discount || 0) * 100);
+  const disc = Math.round((+cart.discount || 0) * 100) + Math.round((+cart.redeem || 0) * (cart.pointValue || 0) * 100);
   return { sub, disc, total: Math.floor((sub - disc + 50) / 100) * 100 };
 }
 
@@ -153,20 +167,37 @@ async function billPage() {
   const custSel = h("select", { onchange: e => { cart.customer_id = e.target.value; saveCart(); showBal(); } },
     h("option", { value: "" }, "Walk-in customer"), customers.map(c => h("option", { value: c.id }, c.name + (c.phone ? " · " + c.phone : ""))));
   const balEl = h("div", { class: "mut" });
-  const showBal = () => { const c = customers.find(x => x.id == custSel.value); balEl.textContent = c ? `Purana udhaar: ${money(c.balance)}` : ""; };
+  const showBal = () => { const c = customers.find(x => x.id == custSel.value); balEl.textContent = c ? c.balance < 0 ? `Advance with shop: ${money(-c.balance)}` : `Outstanding credit: ${money(c.balance)}` : ""; };
   custSel.value = cart.customer_id; cart.customer_id = custSel.value; showBal();
+  const pointsBox = h("div");
+  async function loadPoints() {
+    cart.points = 0; cart.pointValue = 0; pointsBox.replaceChildren();
+    if (!cart.customer_id || !+shop.loyalty_per100) { cart.redeem = ""; return sums(); }
+    const r = await api("loyalty?id=" + cart.customer_id);
+    cart.points = r.points; cart.pointValue = r.point_value;
+    pointsBox.replaceChildren(h("label", {}, `Redeem points (has ${r.points}, ₹${r.point_value} each)`,
+      h("input", { type: "number", min: 0, max: r.points, value: cart.redeem || "", oninput: e => { cart.redeem = e.target.value; saveCart(); sums(); } })));
+    saveCart(); sums();
+  }
+  custSel.addEventListener("change", () => { cart.redeem = ""; act(loadPoints)(); });
   const discIn = h("input", { type: "number", min: 0, step: "any", value: cart.discount, oninput: e => { cart.discount = e.target.value; saveCart(); sums(); } });
-  const sums = () => { const t = totals(); totalEl.textContent = money(t.total); subEl.textContent = `${cart.lines.length} item · jod ${money(t.sub)}` + (t.disc ? ` · discount ${money(t.disc)}` : ""); };
+  const sums = () => { const t = totals(); totalEl.textContent = money(t.total); subEl.textContent = `${cart.lines.length} item(s) · subtotal ${money(t.sub)}` + (t.disc ? ` · discount ${money(t.disc)}` : ""); };
   function draw() {
     tbody.replaceChildren(table(["Item", "Qty", "Rate ₹", ">Amount", ""], cart.lines.map((l, i) => {
       const amt = h("span", {}, money(lineAmt(l)));
-      const edit = k => e => { l[k] = +e.target.value || 0; saveCart(); amt.textContent = money(lineAmt(l)); sums(); };
+      const it = items.find(x => x.id === l.item_id);
+      const edit = k => e => {
+        l[k] = +e.target.value || 0;
+        if (k === "price") l.manual = true;
+        else if (it && !l.manual) { l.price = bestPrice(it, l.qty) / 100; e.target.closest("tr").querySelectorAll("input")[1].value = l.price; }
+        saveCart(); amt.textContent = money(lineAmt(l)); sums();
+      };
       const enter = e => { if (e.key === "Enter") $("#scan").focus(); };
-      return [h("div", {}, l.name, h("div", { class: "mut" }, (l.mrp ? "MRP " + money(l.mrp) + " · " : "") + l.unit)),
+      return [h("div", {}, l.name, h("div", { class: "mut" }, (l.mrp ? "MRP " + money(l.mrp) + " · " : "") + l.unit + (it && it.bulk_qty ? ` · ${qtyS(it.bulk_qty)}+ at ${money(it.bulk_price)}` : ""))),
         h("input", { class: "q", type: "number", min: 0, step: "any", value: l.qty, oninput: edit("qty"), onkeydown: enter, "data-q": i }),
         h("input", { class: "q", type: "number", min: 0, step: "any", value: l.price, oninput: edit("price"), onkeydown: enter }),
-        amt, h("button", { class: "bad", title: "Hatao", onclick: () => { cart.lines.splice(i, 1); saveCart(); draw(); } }, "✕")];
-    }), "Bill khaali hai. Scan karna shuru karo."));
+        amt, h("button", { class: "bad", title: "Remove", onclick: () => { cart.lines.splice(i, 1); saveCart(); draw(); } }, "✕")];
+    }), "The bill is empty. Start scanning."));
     sums();
   }
   function add(it) {
@@ -174,64 +205,67 @@ async function billPage() {
     const loose = it.unit === "kg" || it.unit === "ltr" || it.unit === "mtr";
     if (i < 0) { cart.lines.push({ item_id: it.id, name: it.name, unit: it.unit, mrp: it.mrp, price: it.price / 100, qty: 1 }); i = cart.lines.length - 1; }
     else if (!loose) cart.lines[i].qty += 1;
+    const line = cart.lines[i];
+    if (!line.manual) line.price = bestPrice(it, line.qty) / 100;
     saveCart(); draw();
     const q = tbody.querySelector(`[data-q="${i}"]`);
     if (loose && q) { q.focus(); q.select(); } else $("#scan").focus();
   }
   function reset() { cart = newCart(); saveCart(); billPage(); }
   async function checkout() {
-    if (!cart.lines.length) return toast("Pehle item daalo", true);
+    if (!cart.lines.length) return toast("Add an item first", true);
     const t = totals(), total = t.total / 100;
     const cust = customers.find(x => x.id == cart.customer_id);
     const pay = { cash: total, upi: 0, card: 0, credit: 0 };
     const ins = {}; const info = h("div", { class: "total", style: "font-size:22px" });
-    const tender = h("input", { type: "number", min: 0, step: "any", placeholder: "Customer ne diya" });
+    const tender = h("input", { type: "number", min: 0, step: "any", placeholder: "Amount received" });
     const qrBox = h("div", { id: "qr", style: "text-align:center" });
+    const payRef = h("input", { placeholder: "Optional: transaction or slip number" });
     const check = () => {
       for (const k in ins) pay[k] = +ins[k].value || 0;
       const left = Math.round((total - pay.cash - pay.upi - pay.card - pay.credit) * 100) / 100;
       const change = tender.value ? Math.round((+tender.value - pay.cash) * 100) / 100 : 0;
-      info.textContent = left ? (left > 0 ? "Baaki " : "Zyada ") + money(Math.abs(left) * 100) : (tender.value ? "Wapas do " + money(change * 100) : "Payment pura ✓");
+      info.textContent = left ? (left > 0 ? "Remaining " : "Excess ") + money(Math.abs(left) * 100) : (tender.value ? "Change to return " + money(change * 100) : "Fully paid ✓");
       drawQR(qrBox, pay.upi);
       return left;
     };
     const only = k => () => { for (const j in ins) ins[j].value = j === k ? total : 0; check(); };
-    const grid = h("div", { class: "pay" }, [["cash", "Cash"], ["upi", "UPI"], ["card", "Card"], ["credit", "Udhaar"]].flatMap(([k, label]) => {
+    const grid = h("div", { class: "pay" }, [["cash", "Cash"], ["upi", "UPI"], ["card", "Card"], ["credit", "Credit"]].flatMap(([k, label]) => {
       ins[k] = h("input", { type: "number", min: 0, step: "any", value: pay[k], oninput: check, disabled: k === "credit" && !cust });
-      return [h("button", { type: "button", onclick: only(k), disabled: k === "credit" && !cust }, "Poora " + label), ins[k]];
+      return [h("button", { type: "button", onclick: only(k), disabled: k === "credit" && !cust }, "All " + label), ins[k]];
     }));
     tender.oninput = check;
     modal("Payment " + money(t.total), h("form", { onsubmit: act(async () => {
-      if (check()) throw new Error("Payment ka jod total ke barabar karo");
-      const sale = await api("sale", { ...pay, lines: cart.lines, discount: cart.discount, customer_id: cart.customer_id,
+      if (check()) throw new Error("Payments must add up to the bill total");
+      const sale = await api("sale", { ...pay, lines: cart.lines, discount: cart.discount, redeem_points: cart.redeem || 0, pay_ref: payRef.value, customer_id: cart.customer_id,
         request_id: cart.rid, counter: store.get("pos_counter") || "Counter 1" });
       cart = newCart(); saveCart(); await billPage(); showReceipt(sale, true);
-    }) }, grid, h("label", {}, "Cash mila (chhutta nikalne ke liye)", tender), info, qrBox,
-      cust ? "" : h("p", { class: "mut" }, "Udhaar ke liye bill par customer chuno."),
-      h("button", { class: "pri big", type: "submit" }, "Bill banao (Enter)")));
+    }) }, grid, h("label", {}, "Cash received (to calculate change)", tender), info, qrBox, h("label", {}, "UPI / card reference", payRef),
+      cust ? "" : h("p", { class: "mut" }, "Select a customer on the bill to sell on credit."),
+      h("button", { class: "pri big", type: "submit" }, "Create bill (Enter)")));
     check(); tender.focus();
   }
   const hold = act(async () => {
     if (!cart.lines.length) return;
     const c = customers.find(x => x.id == cart.customer_id);
     await api("held", { label: (c ? c.name : store.get("pos_counter") || "Counter 1") + " · " + money(totals().total), data: cart });
-    toast("Bill hold ho gaya"); reset();
+    toast("Bill put on hold"); reset();
   });
   const unhold = id => act(async () => {
-    if (cart.lines.length) throw new Error("Pehle chalu bill poora karo ya hold karo");
+    if (cart.lines.length) throw new Error("Finish or hold the current bill first");
     cart = (await api("held/take", { id })).data; saveCart(); billPage();
   });
   const addCust = () => customerForm(null, id => { cart.customer_id = String(id); saveCart(); billPage(); });
   $("#main").replaceChildren(h("div", { class: "pos" },
     h("div", {}, h("div", { class: "card" }, itemFinder(items, add, "scan")), h("div", { class: "card" }, tbody),
-      held.length ? h("div", { class: "card row" }, "Hold bills:", held.map(x => h("button", { onclick: unhold(x.id) }, x.label))) : ""),
+      held.length ? h("div", { class: "card row" }, "Held bills:", held.map(x => h("button", { onclick: unhold(x.id) }, x.label))) : ""),
     h("div", { class: "card" }, totalEl, subEl,
-      h("label", {}, "Customer", custSel), balEl, h("button", { onclick: addCust }, "+ Naya customer"),
-      h("label", {}, "Discount ₹ (poore bill par)", discIn),
+      h("label", {}, "Customer", custSel), balEl, h("button", { onclick: addCust }, "+ New customer"),
+      h("label", {}, "Discount ₹ (on whole bill)", discIn), pointsBox,
       h("p", {}, h("button", { class: "pri big", id: "payBtn", onclick: checkout }, "Payment (F9)")),
       h("div", { class: "row" }, h("button", { onclick: hold }, "Hold (F4)"),
-        h("button", { class: "bad", onclick: () => cart.lines.length && confirm("Poora bill hata dein?") && reset() }, "Clear")))));
-  draw(); $("#scan").focus();
+        h("button", { class: "bad", onclick: () => cart.lines.length && confirm("Clear the whole bill?") && reset() }, "Clear")))));
+  draw(); $("#scan").focus(); await loadPoints();
 }
 
 /* ---------- receipt ---------- */
@@ -253,13 +287,14 @@ function receipt(s) {
       s.lines.map(l => [h("tr", {}, h("td", { colSpan: 2 }, l.name)),
         h("tr", {}, h("td", {}, `  ${qtyS(l.qty)} ${l.unit} × ${n(l.price)}` + (gst ? ` · HSN ${l.hsn || "-"} · ${l.gst_rate}%` : "")),
           h("td", { class: "r" }, n(Math.floor((l.qty * l.price + 500) / 1000))))])),
-    h("hr"), s.discount > 0 && h("div", {}, "Discount: -" + n(s.discount)), s.roundoff !== 0 && h("div", {}, "Round off: " + n(s.roundoff)),
+    h("hr"), s.discount > 0 && h("div", {}, "Discount: -" + n(s.discount) + (s.points_redeemed ? ` (incl. ${s.points_redeemed} points)` : "")), s.roundoff !== 0 && h("div", {}, "Round off: " + n(s.roundoff)),
     h("div", { class: "tot" }, h("span", {}, "TOTAL"), h("span", {}, "₹" + n(s.total))),
-    h("div", {}, [["Cash", s.cash], ["UPI", s.upi], ["Card", s.card], ["Udhaar", s.credit]].filter(x => x[1]).map(x => `${x[0]} ${n(x[1])}`).join(" · ")),
-    s.customer_balance > 0 && h("div", {}, "Kul baaki udhaar: ₹" + n(s.customer_balance)),
+    h("div", {}, [["Cash", s.cash], ["UPI", s.upi], ["Card", s.card], ["Credit", s.credit]].filter(x => x[1]).map(x => `${x[0]} ${n(x[1])}`).join(" · ")),
+    s.customer_balance > 0 && h("div", {}, "Total outstanding: ₹" + n(s.customer_balance)),
     gst && h("div", {}, h("hr"), h("table", {}, h("tr", {}, ["GST%", "Taxable", "CGST", "SGST"].map(x => h("th", { class: "r" }, x))),
       Object.entries(rates).map(([r, [t, g]]) => h("tr", {}, [r + "%", n(t), n(g), n(g)].map(x => h("td", { class: "r" }, x)))))),
-    saved > 0 && h("div", { class: "c" }, "Aapne MRP se ₹" + n(saved) + " bachaye"),
+    (s.points_earned > 0 || s.points_redeemed > 0) && h("div", {}, `Points earned ${s.points_earned} · balance ${s.customer_points}`),
+    saved > 0 && h("div", { class: "c" }, "You saved ₹" + n(saved) + " on MRP"),
     h("hr"), h("div", { class: "c" }, sh.footer),
     gst && h("div", { style: "text-align:right;margin-top:18px" }, "Authorised signatory"));
 }
@@ -270,140 +305,148 @@ function printNow(s) {
   $("#receipt").replaceChildren(receipt(s)); window.print();
 }
 function showReceipt(s, fresh) {
-  modal((fresh ? "Bill ban gaya: " : "Bill ") + s.invoice_no, h("div", { class: "preview" }, receipt(s)),
+  modal((fresh ? "Bill created: " : "Bill ") + s.invoice_no, h("div", { class: "preview" }, receipt(s)),
     h("div", { class: "row" }, h("button", { class: "pri", id: "printBtn", onclick: () => printNow(s) }, "Print"),
-      h("button", { onclick: closeModal }, "Agla bill"),
+      h("button", { onclick: closeModal }, "Next bill"),
       s.returns.length ? h("span", { class: "mut" }, "Returns: " + s.returns.map(r => `${r.note_no} ${money(r.total)}`).join(", ")) : "",
       !fresh && owner() ? h("button", { class: "bad", onclick: () => returnForm(s) }, "Return / cancel") : ""));
   const p = $("#printBtn"); if (p) p.focus();
 }
 function returnForm(s) {
   const ins = {};
-  const reason = h("input", { placeholder: "Wajah (zaroori)" });
-  const mode = h("select", {}, h("option", { value: "cash" }, "Cash wapas"), h("option", { value: "upi" }, "UPI wapas"));
+  const reason = h("input", { placeholder: "Reason (required)" });
+  const mode = h("select", {}, h("option", { value: "cash" }, "Refund in cash"), h("option", { value: "upi" }, "Refund by UPI"));
   const rows = s.lines.filter(l => l.qty > l.returned).map(l => {
     ins[l.id] = h("input", { class: "q", type: "number", min: 0, step: "any", value: 0 });
     return [l.name, qtyS(l.qty - l.returned) + " " + l.unit, ins[l.id]];
   });
-  modal("Return: " + s.invoice_no, table(["Item", "Bacha hua", "Wapas qty"], rows, "Poora bill pehle hi wapas ho chuka hai"),
-    h("p", {}, h("button", { onclick: () => s.lines.forEach(l => ins[l.id] && (ins[l.id].value = qtyS(l.qty - l.returned))) }, "Poora bill (cancel)")),
+  modal("Return: " + s.invoice_no, table(["Item", "Remaining", "Return qty"], rows, "This bill has already been fully returned"),
+    h("p", {}, h("button", { onclick: () => s.lines.forEach(l => ins[l.id] && (ins[l.id].value = qtyS(l.qty - l.returned))) }, "Whole bill (cancel)")),
     h("div", { class: "row" }, h("label", { class: "grow" }, "Reason", reason), h("label", {}, "Refund", mode),
       h("button", { class: "pri", onclick: act(async () => {
         const r = await api("return", { sale_id: s.id, reason: reason.value, refund_mode: mode.value,
           qty: Object.fromEntries(Object.entries(ins).map(([k, e]) => [k, e.value])) });
         modal("Credit note " + r.note_no, h("p", {}, `Return value ${money(r.total)}`),
-          h("p", {}, `Cash wapas ${money(r.cash)} · UPI wapas ${money(r.upi)} · Udhaar se ghata ${money(r.credit)}`));
+          h("p", {}, `Cash refund ${money(r.cash)} · UPI refund ${money(r.upi)} · Reduced from credit ${money(r.credit)}`));
         render();
-      }) }, "Return pakka karo")));
+      }) }, "Confirm return")));
 }
 
 /* ---------- bills ---------- */
 async function billsPage() {
   const from = h("input", { type: "date", value: today() }), to = h("input", { type: "date", value: today() });
-  const q = h("input", { placeholder: "Bill no. ya customer" }), out = h("div");
+  const q = h("input", { placeholder: "Bill no. or customer" }), out = h("div");
   const load = act(async () => {
     const list = await api(`sales?from=${from.value}&to=${to.value}&q=${encodeURIComponent(q.value)}`);
     out.replaceChildren(table(["Bill", "Time", "Customer", "Counter / Cashier", ">Total", ">Return", ""], list.map(s => [
       s.invoice_no, s.ts.slice(0, 16), s.cust_name || "Walk-in", `${s.counter} / ${s.cashier}`, money(s.total), s.returned ? money(s.returned) : "",
-      h("button", { onclick: act(async () => showReceipt(await api("sale?id=" + s.id))) }, "Kholo")])));
+      h("button", { onclick: act(async () => showReceipt(await api("sale?id=" + s.id))) }, "Open")])));
   });
-  $("#main").replaceChildren(h("div", { class: "card" }, h("h2", {}, "Purane bill"),
-    h("form", { class: "row", onsubmit: load }, h("label", {}, "Se", from), h("label", {}, "Tak", to), h("label", { class: "grow" }, "Search", q), h("button", { class: "pri" }, "Dikhao")), out));
+  $("#main").replaceChildren(h("div", { class: "card" }, h("h2", {}, "Bills"),
+    h("form", { class: "row", onsubmit: load }, h("label", {}, "From", from), h("label", {}, "To", to), h("label", { class: "grow" }, "Search", q), h("button", { class: "pri" }, "Show")), out));
   await load();
 }
 
 /* ---------- items & stock ---------- */
-const UNITS = [["pcs", "pcs (nag)"], ["kg", "kg"], ["ltr", "litre"], ["pkt", "packet"], ["dozen", "dozen"], ["mtr", "metre"]];
-const CSV_HEAD = ["name", "barcode", "unit", "hsn", "gst_rate", "mrp", "price", "cost", "opening_stock", "min_stock"];
+const UNITS = [["pcs", "pieces"], ["kg", "kg"], ["ltr", "litre"], ["pkt", "packet"], ["dozen", "dozen"], ["mtr", "metre"]];
+const CSV_HEAD = ["name", "barcode", "unit", "hsn", "gst_rate", "mrp", "price", "cost", "opening_stock", "min_stock", "category", "brand", "offer_price", "offer_from", "offer_to", "bulk_qty", "bulk_price"];
 function itemForm(it, done) {
-  const r = it ? { ...it, mrp: it.mrp / 100, price: it.price / 100, cost: it.cost / 100, min_stock: it.min_stock / 1000 } : { unit: "pcs", gst_rate: 0 };
-  modal(it ? "Item badlo" : "Naya item", form([
-    ["name", "Naam *", r.name], ["barcode", "Barcode (scan kar sakte ho)", r.barcode], ["unit", "Unit", r.unit, { options: UNITS }],
-    ["hsn", "HSN code", r.hsn], ["gst_rate", "GST % (price mein shaamil)", r.gst_rate, { type: "number" }],
-    ["mrp", "MRP ₹ (loose item: khaali)", r.mrp || "", { type: "number" }], ["price", "Selling price ₹ *", r.price, { type: "number" }],
-    ["cost", "Kharid rate ₹ (GST ke saath)", r.cost || "", { type: "number" }],
-    ...(it ? [] : [["opening_stock", "Abhi ka stock", "", { type: "number" }]]),
-    ["min_stock", "Isse kam ho to alert", r.min_stock || "", { type: "number" }],
-  ], "Save", async v => { await api("item", { ...v, id: it && it.id }); closeModal(); toast("Save ho gaya"); done(); }));
+  const r = it ? { ...it, mrp: it.mrp / 100, price: it.price / 100, cost: it.cost / 100, min_stock: it.min_stock / 1000,
+    offer_price: it.offer_price / 100, bulk_price: it.bulk_price / 100, bulk_qty: it.bulk_qty / 1000 } : { unit: "pcs", gst_rate: 0 };
+  modal(it ? "Edit item" : "New item", form([
+    ["name", "Name *", r.name], ["category", "Category", r.category], ["brand", "Brand", r.brand], ["barcode", "Barcode (scan, or leave blank to generate)", r.barcode], ["unit", "Unit", r.unit, { options: UNITS }],
+    ["hsn", "HSN code", r.hsn], ["gst_rate", "GST % (included in price)", r.gst_rate, { type: "number" }],
+    ["mrp", "MRP ₹ (blank for loose items)", r.mrp || "", { type: "number" }], ["price", "Selling price ₹ *", r.price, { type: "number" }],
+    ["cost", "Purchase rate ₹ (incl. GST)", r.cost || "", { type: "number" }],
+    ...(it ? [] : [["opening_stock", "Current stock", "", { type: "number" }]]),
+    ["min_stock", "Low-stock alert below", r.min_stock || "", { type: "number" }],
+    ["offer_price", "Offer price ₹ (optional)", r.offer_price || "", { type: "number" }],
+    ["offer_from", "Offer from", r.offer_from, { type: "date" }], ["offer_to", "Offer until", r.offer_to, { type: "date" }],
+    ["bulk_qty", "Bulk quantity (e.g. 6)", r.bulk_qty || "", { type: "number" }],
+    ["bulk_price", "Price each at bulk quantity ₹", r.bulk_price || "", { type: "number" }],
+  ], "Save", async v => {
+    const r = await api("item", { ...v, id: it && it.id }); closeModal(); toast("Saved"); await done();
+    if (!it) labelPrompt([{ name: v.name, barcode: r.barcode, price: Math.round(v.price * 100), mrp: Math.round((+v.mrp || 0) * 100) }], [Math.max(1, Math.round(+v.opening_stock || 1))]);
+  }));
 }
 async function itemsPage() {
   const items = await api("items"), out = h("div");
-  const q = h("input", { placeholder: "Naam ya barcode", oninput: () => draw() });
+  const q = h("input", { placeholder: "Name or barcode", oninput: () => draw() });
   const lowOnly = h("input", { type: "checkbox", onchange: () => draw() });
   const low = i => i.min_stock > 0 && i.stock <= i.min_stock || i.stock < 0;
   function draw() {
     const list = items.filter(i => (i.name + (i.barcode || "")).toLowerCase().includes(q.value.toLowerCase()) && (!lowOnly.checked || low(i)));
-    const heads = ["Item", "HSN / GST", ">MRP", ">Rate", ...(owner() ? [">Kharid"] : []), ">Stock", ""];
+    const heads = ["Item", "HSN / GST", ">MRP", ">Rate", ...(owner() ? [">Cost"] : []), ">Stock", ""];
     out.replaceChildren(table(heads, list.slice(0, 500).map(i => [
       h("div", {}, i.name, h("div", { class: "mut" }, i.barcode || "")), `${i.hsn || "-"} · ${i.gst_rate}%`, i.mrp ? money(i.mrp) : "-", money(i.price),
       ...(owner() ? [money(i.cost)] : []), h("span", { class: low(i) ? "low" : "" }, qtyS(i.stock) + " " + i.unit),
       owner() ? h("div", { class: "row" }, h("button", { onclick: () => itemForm(i, itemsPage) }, "Edit"),
-        h("button", { onclick: () => stockForm(i) }, "Stock"),
-        h("button", { class: "bad", onclick: act(async () => { if (confirm(i.name + " ko list se hata dein?")) { await api("item/delete", { id: i.id }); itemsPage(); } }) }, "✕")) : ""])));
+        h("button", { onclick: () => stockForm(i) }, "Stock"), h("button", { onclick: () => labelPrompt([i], [1]) }, "Label"),
+        h("button", { class: "bad", onclick: act(async () => { if (confirm("Remove " + i.name + " from the list?")) { await api("item/delete", { id: i.id }); itemsPage(); } }) }, "✕")) : ""])));
   }
   function stockForm(i) {
     const hist = h("div");
-    modal(`${i.name}: stock ${qtyS(i.stock)} ${i.unit}`, form([["new_stock", "Ginti karke sahi stock", Math.max(i.stock, 0) / 1000, { type: "number" }],
-      ["reason", "Wajah", "", { options: [["ginti", "Physical ginti"], ["kharab/expire", "Kharab / expire"], ["toot-phoot", "Toot-phoot"], ["ghar ke liye", "Ghar ke use"]] }]],
-      "Stock sahi karo", async v => { await api("stock/adjust", { ...v, item_id: i.id }); closeModal(); itemsPage(); }), h("h3", {}, "History"), hist);
-    act(async () => hist.replaceChildren(table(["Time", "Kya", ">Qty", "Kisne"], (await api("stock/history?item_id=" + i.id)).map(m => [m.ts.slice(0, 16), `${m.reason} ${m.ref}`, qtyS(m.qty), m.user]))))();
+    modal(`${i.name}: stock ${qtyS(i.stock)} ${i.unit}`, form([["new_stock", "Actual counted stock", Math.max(i.stock, 0) / 1000, { type: "number" }],
+      ["reason", "Reason", "", { options: [["count", "Physical count"], ["damaged/expired", "Damaged / expired"], ["breakage", "Breakage"], ["own use", "Own use"]] }]],
+      "Correct stock", async v => { await api("stock/adjust", { ...v, item_id: i.id }); closeModal(); itemsPage(); }), h("h3", {}, "History"), hist);
+    act(async () => hist.replaceChildren(table(["Time", "What", ">Qty", "By"], (await api("stock/history?item_id=" + i.id)).map(m => [m.ts.slice(0, 16), `${m.reason} ${m.ref}`, qtyS(m.qty), m.user]))))();
   }
   const file = h("input", { type: "file", accept: ".csv", hidden: true, onchange: act(async () => {
     const rows = parseCSV(await file.files[0].text()); file.value = "";
-    if (!rows.length || !("name" in rows[0])) throw new Error("CSV mein 'name' column chahiye. Pehle Export karke format dekho.");
-    if (!confirm(rows.length + " item import karein? Same barcode/naam wale update honge.")) return;
-    const r = await api("items/import", { rows }); toast(r.count + " item import hue"); itemsPage();
+    if (!rows.length || !("name" in rows[0])) throw new Error("The CSV needs a 'name' column. Export first to see the format.");
+    if (!confirm("Import " + rows.length + " items? Items with the same barcode or name will be updated.")) return;
+    const r = await api("items/import", { rows }); toast(r.count + " items imported"); itemsPage();
   }) });
-  $("#main").replaceChildren(h("div", { class: "card" }, h("h2", {}, `Items & stock (${items.length})`),
-    h("div", { class: "row" }, h("label", { class: "grow" }, "Search", q), h("label", {}, "Sirf kam stock", lowOnly),
-      owner() && [h("button", { class: "pri", onclick: () => itemForm(null, itemsPage) }, "+ Naya item"),
+  $("#main").replaceChildren(h("div", { class: "card" }, h("h2", {}, `Inventory (${items.length} items)`),
+    h("div", { class: "row" }, h("label", { class: "grow" }, "Search", q), h("label", {}, "Low stock only", lowOnly),
+      owner() && [h("button", { class: "pri", onclick: () => itemForm(null, itemsPage) }, "+ New item"),
         h("button", { onclick: () => file.click() }, "CSV import"), file,
-        h("button", { onclick: () => csv("items.csv", [...CSV_HEAD, "current_stock"], items.map(i => [i.name, i.barcode, i.unit, i.hsn, i.gst_rate, i.mrp / 100, i.price / 100, i.cost / 100, "", i.min_stock / 1000, i.stock / 1000])) }, "CSV export")]), out));
+        h("button", { onclick: () => csv("items.csv", [...CSV_HEAD, "current_stock"], items.map(i => [i.name, i.barcode, i.unit, i.hsn, i.gst_rate, i.mrp / 100, i.price / 100, i.cost / 100, "", i.min_stock / 1000, i.category, i.brand, i.offer_price / 100, i.offer_from, i.offer_to, i.bulk_qty / 1000, i.bulk_price / 100, i.stock / 1000])) }, "CSV export")]), out));
   draw();
 }
 
-/* ---------- udhaar khata ---------- */
+/* ---------- customers and credit ---------- */
 function customerForm(c, done) {
-  modal(c ? "Customer badlo" : "Naya customer", form([["name", "Naam *", c && c.name], ["phone", "Mobile", c && c.phone],
-    ["gstin", "GSTIN (agar hai)", c && c.gstin], ["address", "Pata", c && c.address],
-    ...(!c && owner() ? [["opening", "Purana udhaar ₹", "", { type: "number" }]] : []),
-    ...(owner() ? [["credit_limit", "Udhaar limit ₹ (0 = koi nahi)", c ? c.credit_limit / 100 : 0, { type: "number" }]] : []),
+  modal(c ? "Edit customer" : "New customer", form([["name", "Name *", c && c.name], ["phone", "Mobile", c && c.phone],
+    ["gstin", "GSTIN (if any)", c && c.gstin], ["address", "Address", c && c.address],
+    ...(!c && owner() ? [["opening", "Opening credit ₹", "", { type: "number" }]] : []),
+    ...(owner() ? [["credit_limit", "Credit limit ₹ (0 = none)", c ? c.credit_limit / 100 : 0, { type: "number" }]] : []),
   ], "Save", async v => { const r = await api("customer", { ...v, id: c && c.id }); closeModal(); done(r.id); }));
 }
-const KIND = { bill: "Udhaar bill", payment: "Paisa mila", return: "Return", opening: "Purana baaki", purchase: "Maal aaya", cancel: "Cancel" };
+const KIND = { bill: "Credit bill", payment: "Payment received", return: "Return", opening: "Opening balance", purchase: "Goods received", cancel: "Cancel" };
 async function partyLedger(kind, p, done) {
   const cust = kind === "customer";
   const rows = await api(`${kind}/ledger?id=${p.id}`);
   let bal = 0;
-  const lines = rows.map(r => { bal += r.amount; return [r.ts.slice(0, 16), (r.kind === "payment" && !cust ? "Paisa diya" : KIND[r.kind] || r.kind) + " " + r.note + (r.mode ? ` (${r.mode})` : ""), money(r.amount), money(bal), r.user]; });
+  const lines = rows.map(r => { bal += r.amount; return [r.ts.slice(0, 16), (r.kind === "payment" && !cust ? "Payment made" : KIND[r.kind] || r.kind) + " " + r.note + (r.mode ? ` (${r.mode})` : ""), money(r.amount), money(bal), r.user]; });
   const phone = (p.phone || "").replace(/\D/g, "");
-  const msg = `Namaste ${p.name} ji, aapka baaki ${money(bal)} hai. Kripya jama karein. Dhanyavaad.`;
-  modal(`${p.name}: ${cust ? "lena hai" : "dena hai"} ${money(bal)}`,
-    form([["amount", cust ? "Paisa mila ₹" : "Paisa diya ₹", "", { type: "number" }],
+  const msg = `Hello ${p.name}, your outstanding balance is ${money(bal)}. Kindly pay at your convenience. Thank you.`;
+  modal(`${p.name}: ${cust ? (bal < 0 ? "advance" : "to collect") : "to pay"} ${money(Math.abs(bal))}`,
+    form([["amount", cust ? "Amount received ₹" : "Amount paid ₹", "", { type: "number" }],
       ["mode", "Mode", "cash", { options: cust ? [["cash", "Cash"], ["upi", "UPI"], ["card", "Card"]] : [["cash", "Cash"], ["upi", "UPI"], ["bank", "Bank"]] }],
-      ["note", "Note", ""]], "Entry karo", async v => { await api(kind + "/pay", { ...v, id: p.id }); toast("Entry ho gayi"); closeModal(); done(); }),
+      ["note", "Note", ""]], "Save entry", async v => { await api(kind + "/pay", { ...v, id: p.id }); toast("Entry saved"); closeModal(); done(); }),
     h("div", { class: "row" },
       cust && phone.length >= 10 && bal > 0 ? h("button", { onclick: () => window.open(`https://wa.me/91${phone.slice(-10)}?text=${encodeURIComponent(msg)}`, "_blank", "noopener") }, "WhatsApp reminder") : "",
       h("button", { onclick: () => csv(`khata-${p.name}.csv`, ["Time", "Detail", "Amount", "Balance", "User"], lines) }, "Statement CSV")),
-    table(["Time", "Detail", ">Amount", ">Balance", "Kisne"], lines));
+    table(["Time", "Detail", ">Amount", ">Balance", "By"], lines));
 }
 async function khataPage() {
   const list = (await api("customers")).sort((a, b) => b.balance - a.balance);
-  const out = h("div"), q = h("input", { placeholder: "Naam ya mobile", oninput: () => draw() });
-  const draw = () => out.replaceChildren(table(["Customer", "Mobile", "Aakhri entry", ">Baaki", ""],
+  const out = h("div"), q = h("input", { placeholder: "Name or mobile", oninput: () => draw() });
+  const draw = () => out.replaceChildren(table(["Customer", "Mobile", "Last entry", ">Balance", ""],
     list.filter(c => (c.name + c.phone).toLowerCase().includes(q.value.toLowerCase())).map(c => [c.name, c.phone, (c.last || "").slice(0, 10),
       h("b", { class: c.balance > 0 ? "low" : "" }, money(c.balance)),
-      h("div", { class: "row" }, h("button", { onclick: act(() => partyLedger("customer", c, khataPage)) }, "Khata / Jama"), h("button", { onclick: () => customerForm(c, khataPage) }, "Edit"))])));
-  $("#main").replaceChildren(h("div", { class: "card" }, h("h2", {}, "Udhaar khata · kul lena " + money(list.reduce((a, c) => a + Math.max(c.balance, 0), 0))),
-    h("div", { class: "row" }, h("label", { class: "grow" }, "Search", q), h("button", { class: "pri", onclick: () => customerForm(null, khataPage) }, "+ Naya customer")), out));
+      h("div", { class: "row" }, h("button", { onclick: act(() => partyLedger("customer", c, khataPage)) }, "Ledger / Receive"), h("button", { onclick: act(() => profileView(c)) }, "History"), h("button", { onclick: () => customerForm(c, khataPage) }, "Edit"))])));
+  $("#main").replaceChildren(h("div", { class: "card" }, h("h2", {}, "Customers · total to collect " + money(list.reduce((a, c) => a + Math.max(c.balance, 0), 0))),
+    h("div", { class: "row" }, h("label", { class: "grow" }, "Search", q), h("button", { class: "pri", onclick: () => customerForm(null, khataPage) }, "+ New customer")), out));
   draw();
 }
 
 /* ---------- purchase & suppliers ---------- */
 let pur = { supplier_id: "", bill_no: "", paid: "", mode: "cash", lines: [] };
 function supplierForm(s, done) {
-  modal(s ? "Supplier badlo" : "Naya supplier", form([["name", "Naam *", s && s.name], ["phone", "Mobile", s && s.phone],
-    ["gstin", "GSTIN", s && s.gstin], ["address", "Pata", s && s.address], ...(s ? [] : [["opening", "Purana baaki (dena) ₹", "", { type: "number" }]])],
+  modal(s ? "Edit supplier" : "New supplier", form([["name", "Name *", s && s.name], ["phone", "Mobile", s && s.phone],
+    ["gstin", "GSTIN", s && s.gstin], ["address", "Address", s && s.address], ...(s ? [] : [["opening", "Opening balance payable ₹", "", { type: "number" }]])],
     "Save", async v => { const r = await api("supplier", { ...v, id: s && s.id }); closeModal(); done(r.id); }));
 }
 async function purchasePage() {
@@ -412,29 +455,31 @@ async function purchasePage() {
   const sum = () => (totalEl.textContent = money(pur.lines.reduce((a, l) => a + Math.round((+l.qty || 0) * (+l.cost || 0) * 100), 0)));
   const bind = (obj, key, props) => h("input", { ...props, value: obj[key], oninput: e => { obj[key] = e.target.value; sum(); } });
   const draw = () => {
-    lineBox.replaceChildren(table(["Item", "Qty", "Kharid rate ₹", "MRP ₹", "Sale rate ₹", "Expiry (optional)", ""], pur.lines.map((l, i) => [
+    lineBox.replaceChildren(table(["Item", "Qty", "Cost ₹", "MRP ₹", "Sale rate ₹", "Expiry (optional)", ""], pur.lines.map((l, i) => [
       `${l.name} (${l.unit})`, ...["qty", "cost", "mrp", "price"].map(k => bind(l, k, { type: "number", min: 0, step: "any", class: "q" })),
       bind(l, "expiry", { type: "date" }),
-      h("button", { class: "bad", onclick: () => { pur.lines.splice(i, 1); draw(); } }, "✕")]), "Item search karke jodo"));
+      h("button", { class: "bad", onclick: () => { pur.lines.splice(i, 1); draw(); } }, "✕")]), "Search and add items"));
     sum();
   };
   const add = it => { pur.lines.push({ item_id: it.id, name: it.name, unit: it.unit, qty: "", cost: it.cost / 100 || "", mrp: it.mrp / 100 || "", price: it.price / 100, expiry: "" }); draw(); lineBox.querySelectorAll("tbody tr:last-child input")[0].focus(); };
-  const supSel = h("select", { onchange: e => (pur.supplier_id = e.target.value) }, h("option", { value: "" }, "Supplier chuno"), sups.map(s => h("option", { value: s.id }, s.name)));
+  const supSel = h("select", { onchange: e => (pur.supplier_id = e.target.value) }, h("option", { value: "" }, "Select supplier"), sups.map(s => h("option", { value: s.id }, s.name)));
   supSel.value = pur.supplier_id;
   const mode = h("select", { onchange: e => (pur.mode = e.target.value) }, [["cash", "Cash"], ["upi", "UPI"], ["bank", "Bank"]].map(([v, t]) => h("option", { value: v }, t)));
   mode.value = pur.mode;
   $("#main").replaceChildren(
-    h("div", { class: "card" }, h("h2", {}, "Maal aaya (purchase entry)"),
+    h("div", { class: "card" }, h("h2", {}, "Goods received (purchase entry)"),
       h("div", { class: "row" }, h("label", { class: "grow" }, "Supplier", supSel), h("button", { onclick: () => supplierForm(null, id => { pur.supplier_id = String(id); purchasePage(); }) }, "+ Supplier"),
-        h("label", {}, "Supplier bill no.", bind(pur, "bill_no", {})), h("button", { onclick: () => itemForm(null, purchasePage) }, "+ Naya item")),
+        h("label", {}, "Supplier bill no.", bind(pur, "bill_no", {})), h("button", { onclick: () => itemForm(null, purchasePage) }, "+ New item")),
       h("p", {}, itemFinder(items, add, "scan")), lineBox,
-      h("div", { class: "row" }, h("div", { class: "grow" }, "Total: ", totalEl), h("label", {}, "Abhi diya ₹", bind(pur, "paid", { type: "number", min: 0, step: "any" })), h("label", {}, "Mode", mode),
-        h("button", { class: "pri", onclick: act(async () => { const r = await api("purchase", pur); toast("Stock chadh gaya · " + money(r.total)); pur = { supplier_id: "", bill_no: "", paid: "", mode: "cash", lines: [] }; purchasePage(); }) }, "Purchase save karo"))),
-    h("div", { class: "card" }, h("h2", {}, "Suppliers"), table(["Naam", "Mobile", ">Dena hai", ""], sups.map(s => [s.name, s.phone, money(s.balance),
-      h("div", { class: "row" }, h("button", { onclick: act(() => partyLedger("supplier", s, purchasePage)) }, "Khata / Payment"), h("button", { onclick: () => supplierForm(s, purchasePage) }, "Edit"))]))),
-    h("div", { class: "card" }, h("h2", {}, "Purani purchase"), table(["Date", "Supplier", "Bill no.", "Items", ">Total", ">Paid", ""], history.map(p => [p.ts.slice(0, 10), p.supplier, p.bill_no,
+      h("div", { class: "row" }, h("div", { class: "grow" }, "Total: ", totalEl), h("label", {}, "Paid now ₹", bind(pur, "paid", { type: "number", min: 0, step: "any" })), h("label", {}, "Mode", mode),
+        h("button", { class: "pri", onclick: act(async () => { const r = await api("purchase", pur); toast("Stock added · " + money(r.total));
+          const got = pur.lines.map(l => ({ it: items.find(x => x.id === l.item_id), qty: Math.max(1, Math.round(+l.qty)) })).filter(x => x.it); pur = { supplier_id: "", bill_no: "", paid: "", mode: "cash", lines: [] }; await purchasePage();
+          if (confirm("Print barcode labels for the received items?")) labelPrompt(got.map(x => x.it), got.map(x => x.it.unit === "pcs" || x.it.unit === "pkt" ? x.qty : 1)); }) }, "Save purchase"))),
+    h("div", { class: "card" }, h("h2", {}, "Suppliers"), table(["Name", "Mobile", ">Payable", ""], sups.map(s => [s.name, s.phone, money(s.balance),
+      h("div", { class: "row" }, h("button", { onclick: act(() => partyLedger("supplier", s, purchasePage)) }, "Ledger / Pay"), h("button", { onclick: () => supplierForm(s, purchasePage) }, "Edit"))]))),
+    h("div", { class: "card" }, h("h2", {}, "Past purchases"), table(["Date", "Supplier", "Bill no.", "Items", ">Total", ">Paid", ""], history.map(p => [p.ts.slice(0, 10), p.supplier, p.bill_no,
       p.lines.map(l => `${l.name} ${qtyS(l.qty)}${l.unit}`).join(", "), money(p.total), money(p.paid),
-      p.cancelled ? h("span", { class: "low" }, "Cancelled") : h("button", { class: "bad", onclick: act(async () => { if (confirm("Purchase cancel karein? Stock aur supplier khata ulta ho jayega.")) { await api("purchase/cancel", { id: p.id }); purchasePage(); } }) }, "Cancel")]))));
+      p.cancelled ? h("span", { class: "low" }, "Cancelled") : h("button", { class: "bad", onclick: act(async () => { if (confirm("Cancel this purchase? Stock and supplier ledger will be reversed.")) { await api("purchase/cancel", { id: p.id }); purchasePage(); } }) }, "Cancel")]))));
   draw();
 }
 
@@ -445,53 +490,55 @@ async function reportPage() {
     const r = await api(`report?from=${from.value}&to=${to.value}`), s = r.sales, x = r.returns;
     const stat = (label, v, note) => h("div", {}, label, h("b", {}, v), h("span", { class: "mut" }, note || ""));
     const gstRows = r.gst.map(g => [g.gst_rate + "%", money(g.taxable), money(g.cgst), money(g.sgst), money(g.amount)]);
-    const hsnRows = r.hsn.map(g => [g.hsn || "(HSN nahi)", g.unit, qtyS(g.qty), g.gst_rate + "%", money(g.taxable), money(g.cgst), money(g.sgst), money(g.amount)]);
+    const hsnRows = r.hsn.map(g => [g.hsn || "(no HSN)", g.unit, qtyS(g.qty), g.gst_rate + "%", money(g.taxable), money(g.cgst), money(g.sgst), money(g.amount)]);
     const n = p => (p / 100).toFixed(2);
     out.replaceChildren(
       h("div", { class: "stats" }, stat("Net sale", money(s.total - x.total), `${s.bills} bill · return ${money(x.total)}`),
-        stat("Gross profit", money(r.profit), "Sale − kharid (andaazan)"), stat("Kharche", money(r.expenses)), stat("Net profit", money(r.net_profit), "Gross profit − kharche"),
-        stat("Cash ka hisaab (is period)", money(r.cash_in_hand), "Opening cash alag"),
-        stat("UPI aaya", money(s.upi - x.upi + (r.collected.upi || 0))), stat("Card aaya", money(s.card + (r.collected.card || 0))),
-        stat("Naya udhaar", money(s.credit - x.credit), "Udhaar wasooli " + money(Object.values(r.collected).reduce((a, b) => a + b, 0))),
-        stat("Purchase", money(r.purchases)), stat("Stock ki value (aaj)", money(r.stock_value)), stat("Kul lena (aaj)", money(r.receivable)), stat("Kul dena (aaj)", money(r.payable))),
-      h("div", { class: "card" }, h("h3", {}, "GST summary (returns ghata kar)"), table(["Rate", ">Taxable", ">CGST", ">SGST", ">Total"], gstRows),
+        stat("Gross profit", money(r.profit), "Sales − cost (estimate)"), stat("Expenses", money(r.expenses)), stat("Net profit", money(r.net_profit), "Gross profit − expenses"),
+        stat("Net cash movement", money(r.cash_in_hand), "Excludes opening cash"),
+        stat("UPI received", money(s.upi - x.upi + (r.collected.upi || 0))), stat("Card received", money(s.card + (r.collected.card || 0))),
+        stat("New credit", money(s.credit - x.credit), "Credit collected " + money(Object.values(r.collected).reduce((a, b) => a + b, 0))),
+        stat("Purchase", money(r.purchases)), stat("Stock value (today)", money(r.stock_value)), stat("To collect (today)", money(r.receivable)), stat("To pay (today)", money(r.payable))),
+      h("div", { class: "card" }, h("h3", {}, "GST summary (net of returns)"), table(["Rate", ">Taxable", ">CGST", ">SGST", ">Total"], gstRows),
         h("h3", {}, "HSN summary"), table(["HSN", "Unit", ">Qty", "Rate", ">Taxable", ">CGST", ">SGST", ">Total"], hsnRows),
-        h("p", { class: "row" }, h("button", { onclick: () => csv(`hsn-${r.from}-${r.to}.csv`, ["HSN", "Unit", "Qty", "GST%", "Taxable", "CGST", "SGST", "Total"], r.hsn.map(g => [g.hsn, g.unit, g.qty / 1000, g.gst_rate, n(g.taxable), n(g.cgst), n(g.sgst), n(g.amount)])) }, "HSN CSV (CA ke liye)"),
-          h("button", { onclick: act(async () => { const l = await api(`sales?from=${from.value}&to=${to.value}`); csv(`sales-${r.from}-${r.to}.csv`, ["Bill", "Time", "Customer", "Total", "Return", "Cash", "UPI", "Card", "Udhaar"], l.map(v => [v.invoice_no, v.ts, v.cust_name, n(v.total), n(v.returned), n(v.cash), n(v.upi), n(v.card), n(v.credit)])); if (l.length === 500) toast("Sirf 500 bill export hue, chhota date range lo", true); }) }, "Sales CSV"))),
-      h("div", { class: "card" }, h("h3", {}, "Sabse zyada bikne wale"), table(["Item", ">Qty", ">Sale", ">Profit"], r.top.map(t => [t.name, qtyS(t.qty) + " " + t.unit, money(t.amount), money(t.profit)])),
+        h("p", { class: "row" }, h("button", { onclick: () => csv(`hsn-${r.from}-${r.to}.csv`, ["HSN", "Unit", "Qty", "GST%", "Taxable", "CGST", "SGST", "Total"], r.hsn.map(g => [g.hsn, g.unit, g.qty / 1000, g.gst_rate, n(g.taxable), n(g.cgst), n(g.sgst), n(g.amount)])) }, "HSN CSV (for accountant)"),
+          h("button", { onclick: act(async () => { const l = await api(`sales?from=${from.value}&to=${to.value}`); csv(`sales-${r.from}-${r.to}.csv`, ["Bill", "Time", "Customer", "Total", "Return", "Cash", "UPI", "Card", "Credit"], l.map(v => [v.invoice_no, v.ts, v.cust_name, n(v.total), n(v.returned), n(v.cash), n(v.upi), n(v.card), n(v.credit)])); if (l.length === 500) toast("Only 500 bills exported; use a shorter date range", true); }) }, "Sales CSV"))),
+      h("div", { class: "card" }, h("h3", {}, "Top selling items"), table(["Item", ">Qty", ">Sale", ">Profit"], r.top.map(t => [t.name, qtyS(t.qty) + " " + t.unit, money(t.amount), money(t.profit)])),
         h("h3", {}, "Cashier / counter"), table(["Cashier", "Counter", ">Bills", ">Sale", ">Cash"], r.cashiers.map(c => [c.name, c.counter, c.bills, money(c.total), money(c.cash)]))));
   });
   const preset = (label, f) => h("button", { type: "button", onclick: () => { to.value = today(); from.value = f(); load(); } }, label);
-  $("#main").replaceChildren(h("div", { class: "card" }, h("h2", {}, "Reports"), h("form", { class: "row", onsubmit: load }, h("label", {}, "Se", from), h("label", {}, "Tak", to),
-    h("button", { class: "pri" }, "Dikhao"), preset("Aaj", today), preset("Is mahine", () => today().slice(0, 8) + "01"))), out);
+  $("#main").replaceChildren(h("div", { class: "card" }, h("h2", {}, "Reports"), h("form", { class: "row", onsubmit: load }, h("label", {}, "From", from), h("label", {}, "To", to),
+    h("button", { class: "pri" }, "Show"), preset("Today", today), preset("This month", () => today().slice(0, 8) + "01"))), out);
   await load();
 }
 
 /* ---------- settings ---------- */
 async function settingsPage() {
-  const counter = h("input", { value: store.get("pos_counter") || "Counter 1", onchange: e => { store.set("pos_counter", e.target.value.trim() || null); toast("Is computer ka naam save hua"); } });
-  const cards = [h("div", { class: "card" }, h("h2", {}, "Yeh computer"), h("label", {}, "Counter ka naam (har device par alag rakho)", counter))];
+  const counter = h("input", { value: store.get("pos_counter") || "Counter 1", onchange: e => { store.set("pos_counter", e.target.value.trim() || null); toast("Counter name saved"); } });
+  const cards = [h("div", { class: "card" }, h("h2", {}, "This computer"), h("label", {}, "Counter name (different on each device)", counter))];
   if (owner()) {
     const [s, users] = await Promise.all([api("settings"), api("users")]);
-    const userForm = u => modal(u ? u.name : "Naya user", form([...(u ? [] : [["name", "Naam", ""]]), ["pin", u ? "Naya PIN (khaali = purana)" : "PIN / password (4+)", "", { type: "password" }],
+    const userForm = u => modal(u ? u.name : "New user", form([...(u ? [] : [["name", "Name", ""]]), ["pin", u ? "New PIN (blank = keep)" : "PIN / password (4+)", "", { type: "password" }],
       ["role", "Role", u ? u.role : "cashier", { options: [["cashier", "Cashier"], ["owner", "Owner"]] }],
-      ...(u ? [["active", "Status", u.active, { options: [[1, "Chalu"], [0, "Band"]] }]] : [])], "Save", async v => { await api("user", { ...v, id: u && u.id }); closeModal(); settingsPage(); }));
-    cards.push(h("div", { class: "card" }, h("h2", {}, "Dukaan"), form([["shop_name", "Dukaan ka naam", s.shop_name], ["address", "Pata", s.address], ["phone", "Phone", s.phone],
-      ["state", "State (jaise 27-Maharashtra)", s.state], ["scheme", "GST type", s.scheme, { options: [["regular", "Regular GST (tax invoice)"], ["composition", "Composition (bill of supply)"], ["unregistered", "GST registration nahi"]] }],
-      ["gstin", "GSTIN", s.gstin], ["upi_id", "UPI ID (payment QR ke liye)", s.upi_id], ["paper", "Printer paper", s.paper, { options: [["80", "80mm thermal"], ["58", "58mm thermal"], ["A4", "A4"]] }],
-      ["footer", "Bill ke neeche message", s.footer], ["block_negative_stock", "Stock khatam hone par", s.block_negative_stock, { options: [["0", "Bill banne do"], ["1", "Bill roko"]] }]],
-      "Settings save", async v => { await api("settings", v); toast("Save ho gaya"); })),
-      h("div", { class: "card" }, h("h2", {}, "Staff"), table(["Naam", "Role", "Status", ""], users.map(u => [u.name, u.role, u.active ? "Chalu" : "Band", h("button", { onclick: () => userForm(u) }, "Edit")])), h("p", {}, h("button", { onclick: () => userForm(null) }, "+ Naya user"))),
-      h("div", { class: "card" }, h("h2", {}, "Backup"), h("p", { class: "mut" }, "Server roz ek backup data/backups mein rakhta hai. Hafte mein ek baar neeche se download karke pendrive par rakho."),
-        h("button", { onclick: act(async () => { const r = await fetch("/api/backup", { headers: { Authorization: "Bearer " + token } }); if (!r.ok) throw new Error("Backup nahi bana"); download(`pos-backup-${today()}.db`, await r.blob()); }) }, "Backup download karo")));
+      ...(u ? [["active", "Status", u.active, { options: [[1, "Active"], [0, "Disabled"]] }]] : [])], "Save", async v => { await api("user", { ...v, id: u && u.id }); closeModal(); settingsPage(); }));
+    cards.push(h("div", { class: "card" }, h("h2", {}, "Shop"), form([["shop_name", "Shop name", s.shop_name], ["address", "Address", s.address], ["phone", "Phone", s.phone],
+      ["state", "State (e.g. 27-Maharashtra)", s.state], ["scheme", "GST type", s.scheme, { options: [["regular", "Regular GST (tax invoice)"], ["composition", "Composition (bill of supply)"], ["unregistered", "Not GST registered"]] }],
+      ["gstin", "GSTIN", s.gstin], ["upi_id", "UPI ID (for payment QR)", s.upi_id], ["paper", "Printer paper", s.paper, { options: [["80", "80mm thermal"], ["58", "58mm thermal"], ["A4", "A4"]] }],
+      ["footer", "Receipt footer message", s.footer],
+      ["loyalty_per100", "Loyalty points per ₹100 spent (0 = off)", s.loyalty_per100, { type: "number" }],
+      ["point_value", "Value of 1 point ₹", s.point_value, { type: "number" }], ["block_negative_stock", "When out of stock", s.block_negative_stock, { options: [["0", "Allow billing"], ["1", "Block billing"]] }]],
+      "Save settings", async v => { await api("settings", v); toast("Saved"); })),
+      h("div", { class: "card" }, h("h2", {}, "Staff"), table(["Name", "Role", "Status", ""], users.map(u => [u.name, u.role, u.active ? "Active" : "Disabled", h("button", { onclick: () => userForm(u) }, "Edit")])), h("p", {}, h("button", { onclick: () => userForm(null) }, "+ New user"))),
+      h("div", { class: "card" }, h("h2", {}, "Backup"), h("p", { class: "mut" }, "The server keeps a daily backup in data/backups. Once a week, download one below and keep it on a pen drive."),
+        h("button", { onclick: act(async () => { const r = await fetch("/api/backup", { headers: { Authorization: "Bearer " + token } }); if (!r.ok) throw new Error("Backup failed"); download(`pos-backup-${today()}.db`, await r.blob()); }) }, "Download backup")));
   }
   $("#main").replaceChildren(...cards);
 }
 
 /* ---------- shell ---------- */
-const PAGES = [["bill", "Billing", billPage], ["bills", "Purane bill", billsPage], ["items", "Items & stock", itemsPage], ["khata", "Udhaar khata", khataPage],
+const PAGES = [["bill", "Billing", billPage], ["bills", "Bills", billsPage], ["items", "Inventory", itemsPage], ["khata", "Customers", khataPage],
   ["purchase", "Purchase", purchasePage, true], ["report", "Reports", reportPage, true], ["settings", "Settings", settingsPage]];
-/* advance.js is list mein apne page jodta hai */
+/* advance.js and more.js add their own pages to this list */
 function render() {
   const nav = $("#top"); nav.hidden = false;
   nav.replaceChildren(h("b", {}, "Kirana POS"), ...PAGES.filter(p => !p[3] || owner()).map(p => h("button", { class: p[0] === page ? "on" : "", onclick: () => { page = p[0]; closeModal(); render(); } }, p[1])),
@@ -506,10 +553,10 @@ async function boot() {
   const b = await api("boot");
   $("#top").hidden = true; $("#modal").hidden = true;
   let body;
-  if (b.setup && !b.local) body = h("p", {}, "Pehli baar setup server wale computer par karo.");
-  else if (b.setup) body = [h("p", { class: "mut" }, "Pehli baar: owner account banao."), form([["shop_name", "Dukaan ka naam", ""], ["scheme", "GST type", "regular", { options: [["regular", "Regular GST"], ["composition", "Composition"], ["unregistered", "GST nahi"]] }],
-    ["gstin", "GSTIN", ""], ["name", "Aapka naam", ""], ["pin", "PIN / password (4+)", "", { type: "password" }]], "Shuru karo", async v => signedIn(await api("setup", v)))];
-  else body = form([["name", "Naam", ""], ["pin", "PIN / password", "", { type: "password" }]], "Login", async v => signedIn(await api("login", v)));
+  if (b.setup && !b.local) body = h("p", {}, "Do the first-time setup on the server computer.");
+  else if (b.setup) body = [h("p", { class: "mut" }, "First time: create the owner account."), form([["shop_name", "Shop name", ""], ["scheme", "GST type", "regular", { options: [["regular", "Regular GST"], ["composition", "Composition"], ["unregistered", "No GST"]] }],
+    ["gstin", "GSTIN", ""], ["name", "Your name", ""], ["pin", "PIN / password (4+)", "", { type: "password" }]], "Start", async v => signedIn(await api("setup", v)))];
+  else body = form([["name", "Name", ""], ["pin", "PIN / password", "", { type: "password" }]], "Login", async v => signedIn(await api("login", v)));
   $("#main").replaceChildren(h("div", { class: "card login" }, h("h2", {}, b.shop), body));
   const first = $("#main input"); if (first) first.focus();
 }

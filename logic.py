@@ -1,4 +1,4 @@
-"""Saara business logic. Har function (db_connection, user, data) leta hai."""
+"""Business logic. Every function takes (db_connection, user, data)."""
 import hashlib
 import json
 import math
@@ -14,14 +14,14 @@ class Err(Exception):
         self.status = status
 
 
-# ---------- chhote helpers ----------
+# ---------- small helpers ----------
 def num(v, name="value", lo=0.0, hi=1e8):
     try:
         x = float(v if v not in (None, "") else 0)
     except (TypeError, ValueError):
-        raise Err(f"{name}: number galat hai")
+        raise Err(f"{name}: not a valid number")
     if not math.isfinite(x) or x < lo or x > hi:
-        raise Err(f"{name}: {lo:g} se {hi:g} ke beech hona chahiye")
+        raise Err(f"{name}: must be between {lo:g} and {hi:g}")
     return x
 
 
@@ -36,24 +36,24 @@ def milli(v, name="qty", lo=0.0):
 def text(v, name="", required=False, limit=200):
     s = str(v if v is not None else "").strip()[:limit]
     if required and not s:
-        raise Err(f"{name} zaroori hai")
+        raise Err(f"{name} is required")
     return s
 
 
 def gstin(v):
     s = text(v).upper()
     if s and not re.fullmatch(r"\d{2}[A-Z0-9]{13}", s):
-        raise Err("GSTIN 15 character ka hona chahiye, jaise 27ABCDE1234F1Z5")
+        raise Err("GSTIN must be 15 characters, e.g. 27ABCDE1234F1Z5")
     return s
 
 
 def half_up(a, b):
-    """a/b ko nearest integer (a >= 0, b > 0)."""
+    """a/b rounded to the nearest integer (a >= 0, b > 0)."""
     return (2 * a + b) // (2 * b)
 
 
 def split_tax(amount, rate):
-    """MRP/selling price mein GST shaamil hai: andar se tax nikaalo. CGST = SGST."""
+    """Prices include GST: back the tax out. CGST = SGST."""
     if rate <= 0:
         return amount, 0, 0
     half = int(amount * rate / (100 + rate) / 2 + 0.5)
@@ -67,7 +67,7 @@ def fy_code(d=None):
 
 
 def next_no(c, table, col, prefix):
-    """Financial year ke andar lagataar number. Write transaction ke andar hi bulao."""
+    """Consecutive number within the financial year. Call only inside a write transaction."""
     head = f"{prefix}{fy_code()}/"
     r = c.execute(f"SELECT MAX(CAST(substr({col}, ?) AS INTEGER)) m FROM {table} WHERE {col} LIKE ?",
                   (len(head) + 1, head + "%")).fetchone()
@@ -82,7 +82,7 @@ def rows(c, sql, args=()):
     return [dict(r) for r in c.execute(sql, args)]
 
 
-def one(c, sql, args=(), missing="Record nahi mila"):
+def one(c, sql, args=(), missing="Record not found"):
     r = c.execute(sql, args).fetchone()
     if not r:
         raise Err(missing, 404)
@@ -108,6 +108,54 @@ def audit(c, user, action, detail):
     c.execute("INSERT INTO audit(ts,user_id,action,detail) VALUES(?,?,?,?)", (now(), user["id"], action, detail[:300]))
 
 
+def day(v, name):
+    s = text(v, limit=10)
+    if s:
+        try:
+            datetime.strptime(s, "%Y-%m-%d")
+        except ValueError:
+            raise Err(f"{name}: invalid date")
+    return s
+
+
+# ---------- barcodes ----------
+def ean13_check(first12):
+    total = sum(int(d) * (3 if i % 2 else 1) for i, d in enumerate(first12))
+    return str((10 - total % 10) % 10)
+
+
+def new_barcode(c, item_id):
+    """In-store EAN-13. Numbers starting with 2 are reserved for shops' own use."""
+    for prefix in range(20, 30):
+        body = f"{prefix}{item_id:010d}"
+        code = body + ean13_check(body)
+        if not c.execute("SELECT 1 FROM items WHERE barcode=?", (code,)).fetchone():
+            return code
+    raise Err("Could not generate a barcode")
+
+
+# ---------- offers ----------
+def best_price(item, qty, today=None):
+    """Lowest price this item qualifies for. qty is in milli units. Mirrored in app.js bestPrice()."""
+    today = today or date.today().isoformat()
+    price = item["price"]
+    if item["offer_price"] and (item["offer_from"] or today) <= today <= (item["offer_to"] or today):
+        price = min(price, item["offer_price"])
+    if item["bulk_qty"] and item["bulk_price"] and qty >= item["bulk_qty"]:
+        price = min(price, item["bulk_price"])
+    return price
+
+
+# ---------- loyalty points ----------
+def point_balance(c, customer_id):
+    return c.execute("SELECT COALESCE(SUM(points),0) p FROM points WHERE customer_id=?", (customer_id,)).fetchone()["p"]
+
+
+def add_points(c, customer_id, points, ref, ts):
+    if points:
+        c.execute("INSERT INTO points(customer_id,ts,points,ref) VALUES(?,?,?,?)", (customer_id, ts, points, ref))
+
+
 # ---------- items ----------
 def public_item(r, user):
     d = dict(r)
@@ -121,28 +169,37 @@ def items_list(c, user, q):
 
 
 def item_save(c, user, d):
-    name = text(d.get("name"), "Item ka naam", True)
+    name = text(d.get("name"), "Item name", True)
     barcode = text(d.get("barcode"), limit=60) or None
     unit = d.get("unit") if d.get("unit") in ("pcs", "kg", "ltr", "pkt", "dozen", "mtr") else "pcs"
     hsn = text(d.get("hsn"), limit=8)
     if hsn and not hsn.isdigit():
-        raise Err("HSN sirf digits mein")
+        raise Err("HSN must be digits only")
     rate = num(d.get("gst_rate"), "GST %", 0, 100)
     mrp, price = paise(d.get("mrp"), "MRP"), paise(d.get("price"), "Selling price")
     if price <= 0:
-        raise Err("Selling price daalo")
+        raise Err("Enter the selling price")
     if mrp and price > mrp:
-        raise Err(f"{name}: selling price MRP se zyada nahi ho sakta")
+        raise Err(f"{name}: selling price cannot exceed MRP")
     iid = int(d.get("id") or 0)
     if barcode:
         dup = c.execute("SELECT id,name,active FROM items WHERE barcode=? AND id<>?", (barcode, iid)).fetchone()
         if dup:
-            raise Err(f"Yeh barcode pehle se '{dup['name']}' par hai")
+            raise Err(f"This barcode already belongs to '{dup['name']}'")
+    offer, bulk = paise(d.get("offer_price"), "Offer price"), paise(d.get("bulk_price"), "Bulk price")
+    bulk_qty = milli(d.get("bulk_qty"), "Bulk quantity")
+    if offer > price or bulk > price:
+        raise Err(f"{name}: offer and bulk prices cannot be above the selling price")
+    offer_from, offer_to = (day(d.get(k), "Offer date") for k in ("offer_from", "offer_to"))
+    if offer_from and offer_to and offer_from > offer_to:
+        raise Err("Offer start date is after its end date")
+    extra = (text(d.get("category"), limit=40), text(d.get("brand"), limit=40), offer, offer_from, offer_to,
+             bulk_qty, bulk)
     vals = (name, barcode, unit, hsn, rate, mrp, price, milli(d.get("min_stock"), "Min stock"))
     if iid:
         old = one(c, "SELECT price,mrp FROM items WHERE id=?", (iid,))
         if (old["price"], old["mrp"]) != (price, mrp):
-            audit(c, user, "rate badla", f"{name}: ₹{old['price'] / 100:.2f} se ₹{price / 100:.2f}, MRP ₹{mrp / 100:.2f}")
+            audit(c, user, "price changed", f"{name}: ₹{old['price'] / 100:.2f} to ₹{price / 100:.2f}, MRP ₹{mrp / 100:.2f}")
         c.execute("UPDATE items SET name=?,barcode=?,unit=?,hsn=?,gst_rate=?,mrp=?,price=?,min_stock=? WHERE id=?",
                   vals + (iid,))
         if d.get("cost") not in (None, ""):
@@ -153,23 +210,28 @@ def item_save(c, user, d):
         opening = milli(d.get("opening_stock"), "Opening stock")
         if opening:
             move(c, iid, opening, "opening", "", user)
-    return {"id": iid}
+    c.execute("UPDATE items SET category=?,brand=?,offer_price=?,offer_from=?,offer_to=?,bulk_qty=?,bulk_price=?"
+              " WHERE id=?", extra + (iid,))
+    if not barcode:
+        barcode = new_barcode(c, iid)
+        c.execute("UPDATE items SET barcode=? WHERE id=?", (barcode, iid))
+    return {"id": iid, "barcode": barcode}
 
 
 def item_delete(c, user, d):
-    # History bachane ke liye delete nahi, hide karte hain; barcode free ho jata hai.
+    # Hidden rather than deleted so history survives; the barcode becomes free.
     it = one(c, "SELECT * FROM items WHERE id=?", (int(d.get("id") or 0),))
     c.execute("UPDATE items SET active=0, barcode=NULL WHERE id=?", (it["id"],))
-    audit(c, user, "item hataya", it["name"])
+    audit(c, user, "item removed", it["name"])
     return {"ok": True}
 
 
 def items_import(c, user, d):
-    """CSV rows (dict). Barcode ya naam match hua to update, warna naya item."""
+    """CSV rows (dicts). Update when barcode or name matches, else create."""
     done = 0
     for n, row in enumerate(d.get("rows") or [], start=2):
         if not isinstance(row, dict):
-            raise Err("CSV galat hai")
+            raise Err("Invalid CSV")
         bc, name = text(row.get("barcode")), text(row.get("name"))
         old = None
         if bc:
@@ -177,26 +239,28 @@ def items_import(c, user, d):
         if not old and name:
             old = c.execute("SELECT * FROM items WHERE name=? COLLATE NOCASE AND active=1", (name,)).fetchone()
         data = {}
-        if old:  # khaali column purani value nahi mitayega
+        if old:  # blank columns keep the old value
             data = dict(id=old["id"], name=old["name"], barcode=old["barcode"], unit=old["unit"], hsn=old["hsn"],
                         gst_rate=old["gst_rate"], mrp=old["mrp"] / 100, price=old["price"] / 100,
-                        min_stock=old["min_stock"] / 1000)
+                        min_stock=old["min_stock"] / 1000, category=old["category"], brand=old["brand"],
+                        offer_price=old["offer_price"] / 100, offer_from=old["offer_from"], offer_to=old["offer_to"],
+                        bulk_qty=old["bulk_qty"] / 1000, bulk_price=old["bulk_price"] / 100)
         data.update({k: v for k, v in row.items() if k != "id" and str(v).strip() != ""})
         try:
             item_save(c, user, data)
         except Err as e:
-            raise Err(f"CSV line {n}: {e}. Kuch bhi import nahi hua.")
+            raise Err(f"CSV line {n}: {e}. Nothing was imported.")
         done += 1
     return {"count": done}
 
 
 def stock_adjust(c, user, d):
     it = one(c, "SELECT * FROM items WHERE id=?", (int(d.get("item_id") or 0),))
-    new = milli(d.get("new_stock"), "Naya stock")
+    new = milli(d.get("new_stock"), "New stock")
     reason = text(d.get("reason"), "Reason", True)
     if new != it["stock"]:
         move(c, it["id"], new - it["stock"], "adjust: " + reason, "", user)
-        audit(c, user, "stock badla", f"{it['name']}: {it['stock'] / 1000:g} se {new / 1000:g} ({reason})")
+        audit(c, user, "stock changed", f"{it['name']}: {it['stock'] / 1000:g} to {new / 1000:g} ({reason})")
     return {"ok": True}
 
 
@@ -208,37 +272,43 @@ def stock_history(c, user, q):
 # ---------- billing ----------
 def sale_create(c, user, d):
     rid = text(d.get("request_id"), "request_id", True, 64)
-    keys = ("lines", "discount", "customer_id", "cash", "upi", "card", "credit")
+    keys = ("lines", "discount", "redeem_points", "customer_id", "cash", "upi", "card", "credit")
     digest = hashlib.sha256(json.dumps([d.get(k) for k in keys], sort_keys=True).encode()).hexdigest()
     old = c.execute("SELECT id,invoice_no,req_hash FROM sales WHERE request_id=?", (rid,)).fetchone()
-    if old:  # network retry: dobara bill nahi banega
+    if old:  # network retry: never bill twice
         if old["req_hash"] != digest:
-            raise Err(f"Is cart ka bill {old['invoice_no']} pehle hi ban chuka hai. 'Purane bill' mein dekho, "
-                      "phir Clear karke sirf bacha hua saaman dobara bill karo.", 409)
+            raise Err(f"Bill {old['invoice_no']} was already created for this cart. Check 'Bills', "
+                      "then press Clear and bill only the remaining goods.", 409)
         return sale_get(c, user, {"id": old["id"]})
     st = settings(c)
     lines, wanted = [], d.get("lines") or []
     if not wanted:
-        raise Err("Bill khaali hai")
+        raise Err("The bill is empty")
     if st["scheme"] == "regular" and not st["gstin"]:
-        raise Err("Pehle Settings mein shop ka GSTIN daalo (ya GST type badlo)")
+        raise Err("Add the shop GSTIN in Settings first (or change the GST type)")
     used = {}
     for w in wanted:
         it = one(c, "SELECT * FROM items WHERE id=? AND active=1", (int(w.get("item_id") or 0),),
-                 "Item hata diya gaya hai, bill se nikaalo")
+                 "Item was removed; delete it from the bill")
         qty = milli(w.get("qty"), it["name"] + " qty", 0.001)
         price = paise(w.get("price"), "Rate")
         if it["mrp"] and price > it["mrp"]:
-            raise Err(f"{it['name']}: rate MRP se zyada nahi ho sakta")
+            raise Err(f"{it['name']}: rate cannot exceed MRP")
         used[it["id"]] = used.get(it["id"], 0) + qty
         if st["block_negative_stock"] == "1" and used[it["id"]] > it["stock"]:
-            raise Err(f"{it['name']}: stock sirf {it['stock'] / 1000:g} hai")
+            raise Err(f"{it['name']}: only {it['stock'] / 1000:g} in stock")
         lines.append(dict(it=it, qty=qty, price=price, gross=half_up(qty * price, 1000)))
     subtotal = sum(x["gross"] for x in lines)
     discount = paise(d.get("discount"), "Discount")
+    manual_discount = discount
+    redeem = int(num(d.get("redeem_points"), "Points to redeem", 0, 1e7))
+    if redeem:
+        if not d.get("customer_id") or redeem > point_balance(c, int(d["customer_id"])):
+            raise Err("The customer does not have that many points")
+        discount += redeem * paise(st["point_value"], "Point value")
     if discount > subtotal:
-        raise Err("Discount bill se zyada hai")
-    # discount ko lines mein anupaat se baanto taaki GST sahi nikle
+        raise Err("Discount is more than the bill")
+    # spread the discount over lines in proportion so GST stays correct
     left_disc, left_gross = discount, subtotal
     for x in lines:
         share = half_up(left_disc * x["gross"], left_gross) if left_gross else 0
@@ -252,15 +322,15 @@ def sale_create(c, user, d):
     total = half_up(net, 100) * 100
     cash, upi, card, credit = (paise(d.get(k), k) for k in ("cash", "upi", "card", "credit"))
     if cash + upi + card + credit != total:
-        raise Err(f"Payment ka jod bill total ₹{total / 100:.2f} ke barabar nahi hai. Bill dobara check karo.")
+        raise Err(f"Payments do not add up to the bill total ₹{total / 100:.2f}. Check the bill again.")
     cust = None
     if d.get("customer_id"):
-        cust = one(c, "SELECT * FROM customers WHERE id=?", (int(d["customer_id"]),), "Customer nahi mila")
+        cust = one(c, "SELECT * FROM customers WHERE id=?", (int(d["customer_id"]),), "Customer not found")
     if credit:
         if not cust:
-            raise Err("Udhaar ke liye customer chuno")
+            raise Err("Select a customer for credit")
         if cust["credit_limit"] and balance(c, "cust_ledger", "customer_id", cust["id"]) + credit > cust["credit_limit"]:
-            raise Err(f"{cust['name']} ki udhaar limit ₹{cust['credit_limit'] / 100:.0f} paar ho jayegi")
+            raise Err(f"This would exceed {cust['name']}'s credit limit of ₹{cust['credit_limit'] / 100:.0f}")
     inv = next_no(c, "sales", "invoice_no", "")
     sid = c.execute(
         "INSERT INTO sales(invoice_no,request_id,req_hash,ts,user_id,counter,scheme,customer_id,cust_name,cust_gstin,subtotal,"
@@ -272,18 +342,25 @@ def sale_create(c, user, d):
     for x in lines:
         it = x["it"]
         cost = half_up(x["qty"] * it["cost"], 1000)
-        if st["scheme"] == "regular":  # ITC milta hai, isliye cost bina GST
+        if st["scheme"] == "regular":  # input credit applies, so cost excludes GST
             cost = split_tax(cost, it["gst_rate"])[0]
         c.execute("INSERT INTO sale_lines(sale_id,item_id,name,hsn,unit,qty,price,mrp,amount,gst_rate,taxable,cgst,"
                   "sgst,cost) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (sid, it["id"], it["name"], it["hsn"], it["unit"], x["qty"], x["price"], it["mrp"], x["amount"],
                    x["rate"], x["taxable"], x["cgst"], x["sgst"], cost))
         move(c, it["id"], -x["qty"], "sale", inv, user)
-        if x["price"] < it["price"]:
-            audit(c, user, "kam rate par bikri",
-                  f"{inv} {it['name']}: ₹{it['price'] / 100:.2f} ki jagah ₹{x['price'] / 100:.2f}")
-    if discount:
-        audit(c, user, "discount", f"{inv}: ₹{discount / 100:.2f}")
+        allowed = best_price(it, used[it["id"]])
+        if x["price"] < allowed:
+            audit(c, user, "sold below price",
+                  f"{inv} {it['name']}: ₹{allowed / 100:.2f} sold at ₹{x['price'] / 100:.2f}")
+    if manual_discount:
+        audit(c, user, "discount", f"{inv}: ₹{manual_discount / 100:.2f}")
+    earned = int(total // 10000 * float(st["loyalty_per100"] or 0)) if cust else 0
+    ref = text(d.get("pay_ref"), limit=40) if upi or card else ""
+    c.execute("UPDATE sales SET points_earned=?, points_redeemed=?, pay_ref=? WHERE id=?", (earned, redeem, ref, sid))
+    if cust:
+        add_points(c, cust["id"], -redeem, inv, now())
+        add_points(c, cust["id"], earned, inv, now())
     if credit:
         ledger(c, "cust_ledger", "customer_id", cust["id"], "bill", credit, "", inv, user)
     return sale_get(c, user, {"id": sid})
@@ -291,15 +368,16 @@ def sale_create(c, user, d):
 
 def sale_get(c, user, q):
     if q.get("invoice_no"):
-        s = one(c, "SELECT id FROM sales WHERE invoice_no=?", (q["invoice_no"],), "Bill nahi mila")
+        s = one(c, "SELECT id FROM sales WHERE invoice_no=?", (q["invoice_no"],), "Bill not found")
         q = {"id": s["id"]}
     s = one(c, "SELECT s.*, u.name cashier FROM sales s JOIN users u ON u.id=s.user_id WHERE s.id=?",
-            (int(q.get("id") or 0),), "Bill nahi mila")
+            (int(q.get("id") or 0),), "Bill not found")
     s["lines"] = rows(c, "SELECT l.id,l.name,l.hsn,l.unit,l.qty,l.price,l.mrp,l.amount,l.gst_rate,l.taxable,l.cgst,"
                          "l.sgst, COALESCE((SELECT SUM(qty) FROM return_lines r WHERE r.sale_line_id=l.id),0) returned"
                          " FROM sale_lines l WHERE sale_id=?", (s["id"],))
     s["returns"] = rows(c, "SELECT note_no,ts,total,reason FROM returns WHERE sale_id=?", (s["id"],))
     s["shop"] = settings(c)
+    s["customer_points"] = point_balance(c, s["customer_id"]) if s["customer_id"] else 0
     s["customer_balance"] = balance(c, "cust_ledger", "customer_id", s["customer_id"]) if s["customer_id"] else 0
     return s
 
@@ -317,7 +395,7 @@ def sales_list(c, user, q):
 
 
 def sale_return(c, user, d):
-    s = one(c, "SELECT * FROM sales WHERE id=?", (int(d.get("sale_id") or 0),), "Bill nahi mila")
+    s = one(c, "SELECT * FROM sales WHERE id=?", (int(d.get("sale_id") or 0),), "Bill not found")
     reason = text(d.get("reason"), "Reason", True)
     out = []
     lines = rows(c, "SELECT * FROM sale_lines WHERE sale_id=?", (s["id"],))
@@ -330,12 +408,12 @@ def sale_return(c, user, d):
         left = ln["qty"] - done["q"]
         q = asked.get(ln["id"], 0)
         if q > left:
-            raise Err(f"{ln['name']}: sirf {left / 1000:g} wapas ho sakta hai")
+            raise Err(f"{ln['name']}: only {left / 1000:g} can be returned")
         if q < left:
             complete = False
         if not q:
             continue
-        if q == left:  # aakhri hissa: bacha hua poora, taaki paisa na chhoote
+        if q == left:  # last part takes the whole remainder so no paisa is lost
             amt, tax, half, cost = ln["amount"] - done["a"], ln["taxable"] - done["t"], ln["cgst"] - done["g"], ln["cost"] - done["k"]
         else:
             amt = half_up(ln["amount"] * q, ln["qty"])
@@ -344,13 +422,13 @@ def sale_return(c, user, d):
             cost = half_up(ln["cost"] * q, ln["qty"])
         out.append(dict(line=ln, qty=q, amount=amt, taxable=tax, half=half, cost=cost))
     if not out:
-        raise Err("Wapas hone wali qty daalo")
+        raise Err("Enter the quantity being returned")
     already = c.execute("SELECT COALESCE(SUM(total),0) t FROM returns WHERE sale_id=?", (s["id"],)).fetchone()["t"]
     if complete:
         total = s["total"] - already
     else:
         total = min(half_up(sum(x["amount"] for x in out), 100) * 100, s["total"] - already)
-    # pehle udhaar ghatao, baaki paisa wapas
+    # reduce credit first, refund the rest
     credit = 0
     if s["customer_id"]:
         credit = max(0, min(total, balance(c, "cust_ledger", "customer_id", s["customer_id"])))
@@ -369,11 +447,19 @@ def sale_return(c, user, d):
         move(c, x["line"]["item_id"], x["qty"], "return", note, user)
     if credit:
         ledger(c, "cust_ledger", "customer_id", s["customer_id"], "return", -credit, "", note, user)
+    if s["customer_id"]:
+        # take back earned points in proportion; give redeemed points back when the whole bill is returned
+        taken = c.execute("SELECT COALESCE(-SUM(points),0) p FROM points WHERE ref LIKE ?",
+                          (f"% of {s['invoice_no']}",)).fetchone()["p"]
+        due = s["points_earned"] if complete else s["points_earned"] * (already + total) // max(s["total"], 1)
+        add_points(c, s["customer_id"], -(due - taken), f"{note} of {s['invoice_no']}", now())
+        if complete:
+            add_points(c, s["customer_id"], s["points_redeemed"], f"{note} restore", now())
     audit(c, user, "return", f"{note} (bill {s['invoice_no']}) ₹{total / 100:.2f}: {reason}")
     return {"note_no": note, "total": total, "cash": cash, "upi": upi, "credit": credit}
 
 
-# ---------- held bills (kisi bhi counter se wapas kholo) ----------
+# ---------- held bills (can be resumed from any counter) ----------
 def held_list(c, user, q):
     return rows(c, "SELECT * FROM held ORDER BY id")
 
@@ -381,13 +467,13 @@ def held_list(c, user, q):
 def held_save(c, user, d):
     data = json.dumps(d.get("data") or {})
     if len(data) > 100_000:
-        raise Err("Bill bahut bada hai")
+        raise Err("Bill is too large")
     c.execute("INSERT INTO held(ts,label,data) VALUES(?,?,?)", (now(), text(d.get("label")) or "Hold", data))
     return {"ok": True}
 
 
 def held_take(c, user, d):
-    r = one(c, "SELECT * FROM held WHERE id=?", (int(d.get("id") or 0),), "Yeh bill kisi aur counter ne khol liya")
+    r = one(c, "SELECT * FROM held WHERE id=?", (int(d.get("id") or 0),), "Another counter already opened this bill")
     c.execute("DELETE FROM held WHERE id=?", (r["id"],))
     return {"data": json.loads(r["data"])}
 
@@ -399,7 +485,7 @@ def customers_list(c, user, q):
 
 
 def customer_save(c, user, d):
-    vals = (text(d.get("name"), "Naam", True), text(d.get("phone"), limit=15), gstin(d.get("gstin")),
+    vals = (text(d.get("name"), "Name", True), text(d.get("phone"), limit=15), gstin(d.get("gstin")),
             text(d.get("address")))
     cid = int(d.get("id") or 0)
     owner = user["role"] == "owner"
@@ -407,10 +493,10 @@ def customer_save(c, user, d):
         c.execute("UPDATE customers SET name=?,phone=?,gstin=?,address=? WHERE id=?", vals + (cid,))
     else:
         cid = c.execute("INSERT INTO customers(name,phone,gstin,address) VALUES(?,?,?,?)", vals).lastrowid
-        opening = paise(d.get("opening"), "Purana udhaar")
+        opening = paise(d.get("opening"), "Opening credit")
         if opening:
             if not owner:
-                raise Err("Purana udhaar sirf owner daal sakta hai", 403)
+                raise Err("Only the owner can set opening credit", 403)
             ledger(c, "cust_ledger", "customer_id", cid, "opening", opening, "", "", user)
     if owner and d.get("credit_limit") is not None:
         c.execute("UPDATE customers SET credit_limit=? WHERE id=?", (paise(d.get("credit_limit"), "Limit"), cid))
@@ -437,14 +523,14 @@ def suppliers_list(c, user, q):
 
 
 def supplier_save(c, user, d):
-    vals = (text(d.get("name"), "Naam", True), text(d.get("phone"), limit=15), gstin(d.get("gstin")),
+    vals = (text(d.get("name"), "Name", True), text(d.get("phone"), limit=15), gstin(d.get("gstin")),
             text(d.get("address")))
     sid = int(d.get("id") or 0)
     if sid:
         c.execute("UPDATE suppliers SET name=?,phone=?,gstin=?,address=? WHERE id=?", vals + (sid,))
     else:
         sid = c.execute("INSERT INTO suppliers(name,phone,gstin,address) VALUES(?,?,?,?)", vals).lastrowid
-        opening = paise(d.get("opening"), "Purana baaki")
+        opening = paise(d.get("opening"), "Opening balance")
         if opening:
             ledger(c, "sup_ledger", "supplier_id", sid, "opening", opening, "", "", user)
     return {"id": sid}
@@ -465,14 +551,14 @@ def supplier_pay(c, user, d):
 
 # ---------- purchases ----------
 def purchase_create(c, user, d):
-    sup = one(c, "SELECT * FROM suppliers WHERE id=?", (int(d.get("supplier_id") or 0),), "Supplier chuno")
+    sup = one(c, "SELECT * FROM suppliers WHERE id=?", (int(d.get("supplier_id") or 0),), "Select a supplier")
     wanted = d.get("lines") or []
     if not wanted:
-        raise Err("Kam se kam ek item daalo")
+        raise Err("Add at least one item")
     bill_no = text(d.get("bill_no"), limit=40)
     if bill_no and c.execute("SELECT 1 FROM purchases WHERE supplier_id=? AND bill_no=? AND cancelled=0",
                              (sup["id"], bill_no)).fetchone():
-        raise Err(f"Supplier ka bill {bill_no} pehle hi chadh chuka hai")
+        raise Err(f"Supplier bill {bill_no} is already entered")
     lines = []
     for w in wanted:
         it = one(c, "SELECT * FROM items WHERE id=?", (int(w.get("item_id") or 0),))
@@ -481,18 +567,18 @@ def purchase_create(c, user, d):
         price = paise(w.get("price"), "Sale price") if w.get("price") not in (None, "") else it["price"]
         mrp = paise(w.get("mrp"), "MRP") if w.get("mrp") not in (None, "") else it["mrp"]
         if mrp and price > mrp:
-            raise Err(f"{it['name']}: sale price MRP se zyada hai")
+            raise Err(f"{it['name']}: sale price exceeds MRP")
         expiry = text(w.get("expiry"), limit=10)
         if expiry:
             try:
                 datetime.strptime(expiry, "%Y-%m-%d")
             except ValueError:
-                raise Err(f"{it['name']}: expiry date galat hai")
+                raise Err(f"{it['name']}: invalid expiry date")
         lines.append((it["id"], qty, cost, half_up(qty * cost, 1000), price, mrp, expiry))
     total = half_up(sum(x[3] for x in lines), 100) * 100
     paid = paise(d.get("paid"), "Paid")
     if paid > total:
-        raise Err("Paid amount bill se zyada hai")
+        raise Err("Paid amount is more than the bill")
     mode = d.get("mode") if d.get("mode") in ("cash", "upi", "bank") else "cash"
     pid = c.execute("INSERT INTO purchases(supplier_id,bill_no,ts,user_id,total,paid,mode) VALUES(?,?,?,?,?,?,?)",
                     (sup["id"], bill_no, now(), user["id"], total, paid, mode)).lastrowid
@@ -521,11 +607,11 @@ def purchases_list(c, user, q):
 
 def purchase_cancel(c, user, d):
     p = one(c, "SELECT * FROM purchases WHERE id=? AND cancelled=0", (int(d.get("id") or 0),),
-            "Yeh entry pehle hi cancel hai")
+            "This entry is already cancelled")
     ref = p["bill_no"] or f"P{p['id']}"
     for ln in rows(c, "SELECT * FROM purchase_lines WHERE purchase_id=?", (p["id"],)):
         move(c, ln["item_id"], -ln["qty"], "purchase cancel", ref, user)
-    # diya hua paisa supplier ke paas advance ban kar rehta hai
+    # money already paid stays with the supplier as an advance
     ledger(c, "sup_ledger", "supplier_id", p["supplier_id"], "cancel", -p["total"], "", ref, user)
     c.execute("UPDATE purchases SET cancelled=1 WHERE id=?", (p["id"],))
     audit(c, user, "purchase cancel", f"{ref} ₹{p['total'] / 100:.2f}")
@@ -541,7 +627,7 @@ def daterange(q):
         try:
             datetime.strptime(v, "%Y-%m-%d")
         except ValueError:
-            raise Err("Date galat hai")
+            raise Err("Invalid date")
         out.append(v)
     return out
 
@@ -561,7 +647,7 @@ def report(c, user, q):
         c, f"SELECT mode, SUM(amount) a FROM cust_ledger WHERE kind='payment' AND {w} GROUP BY mode", r)}
     paid_out = {x["mode"]: -x["a"] for x in rows(
         c, f"SELECT mode, SUM(amount) a FROM sup_ledger WHERE kind='payment' AND {w} GROUP BY mode", r)}
-    # sale - return, line level par
+    # sales minus returns, at line level
     net = ("WITH x AS (SELECT l.item_id,l.name,l.hsn,l.unit,l.gst_rate,l.qty,l.amount,l.taxable,l.cgst,l.sgst,l.cost"
            " FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE date(s.ts) BETWEEN ? AND ?"
            " UNION ALL SELECT l.item_id,l.name,l.hsn,l.unit,l.gst_rate,-rl.qty,-rl.amount,-rl.taxable,-rl.cgst,"
@@ -608,12 +694,15 @@ def settings_save(c, user, d):
             if k == "gstin":
                 v = gstin(v)
             if k == "scheme" and v not in ("regular", "composition", "unregistered"):
-                raise Err("GST type galat")
+                raise Err("Invalid GST type")
             if k == "upi_id" and v and not re.fullmatch(r"[A-Za-z0-9._-]+@[A-Za-z0-9._-]+", v):
-                raise Err("UPI ID aisa hota hai: naam@bank")
+                raise Err("A UPI ID looks like name@bank")
+            if k in ("loyalty_per100", "point_value"):
+                v = f"{num(v, k, 0, 1000):g}"
             if k == "paper" and v not in ("58", "80", "A4"):
-                raise Err("Paper size galat")
+                raise Err("Invalid paper size")
             if v != st[k]:
-                audit(c, user, "setting badli", f"{k}: {st[k]} se {v}")
+                audit(c, user, "setting changed", f"{k}: {st[k]} to {v}")
             c.execute("UPDATE settings SET value=? WHERE key=?", (v, k))
     return settings(c)
+

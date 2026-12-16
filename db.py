@@ -1,4 +1,4 @@
-"""Database: SQLite. Paisa integer mein, quantity hazaarve hisse (milli) mein store hoti hai."""
+"""Database: SQLite. Money is stored in paise, quantity in thousandths (milli)."""
 import os
 import sqlite3
 import time
@@ -64,6 +64,9 @@ CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY, ts TEXT NOT NULL, ca
   mode TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', user_id INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts TEXT NOT NULL, user_id INTEGER NOT NULL,
   action TEXT NOT NULL, detail TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS points(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
+  ts TEXT NOT NULL, points INTEGER NOT NULL, ref TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_points ON points(customer_id);
 CREATE INDEX IF NOT EXISTS ix_sales_ts ON sales(ts);
 CREATE INDEX IF NOT EXISTS ix_lines_sale ON sale_lines(sale_id);
 CREATE INDEX IF NOT EXISTS ix_cl ON cust_ledger(customer_id);
@@ -72,9 +75,9 @@ CREATE INDEX IF NOT EXISTS ix_moves ON stock_moves(item_id);
 """
 
 DEFAULT_SETTINGS = {
-    "shop_name": "Meri Kirana Dukaan", "address": "", "phone": "", "gstin": "", "state": "",
+    "shop_name": "My Kirana Store", "address": "", "phone": "", "gstin": "", "state": "",
     "scheme": "regular",  # regular | composition | unregistered
-    "upi_id": "", "paper": "80", "footer": "Dhanyavaad! Phir aaiye.", "block_negative_stock": "0",
+    "upi_id": "", "paper": "80", "loyalty_per100": "0", "point_value": "1", "footer": "Thank you! Visit again.", "block_negative_stock": "0",
 }
 
 
@@ -95,17 +98,33 @@ def init():
     c.execute("PRAGMA journal_mode=WAL")
     c.executescript(SCHEMA)
     have = {r["name"] for r in c.execute("PRAGMA table_info(purchase_lines)")}
-    if "expiry" not in have:  # purane database ko naye version par lao
+    if "expiry" not in have:  # upgrade an older database
         c.execute("ALTER TABLE purchase_lines ADD COLUMN expiry TEXT NOT NULL DEFAULT ''")
         c.execute("ALTER TABLE purchase_lines ADD COLUMN cleared INTEGER NOT NULL DEFAULT 0")
+    new_columns = {
+        "items": ["category TEXT NOT NULL DEFAULT ''", "brand TEXT NOT NULL DEFAULT ''",
+                  "offer_price INTEGER NOT NULL DEFAULT 0", "offer_from TEXT NOT NULL DEFAULT ''",
+                  "offer_to TEXT NOT NULL DEFAULT ''", "bulk_qty INTEGER NOT NULL DEFAULT 0",
+                  "bulk_price INTEGER NOT NULL DEFAULT 0"],
+        "sales": ["points_earned INTEGER NOT NULL DEFAULT 0", "points_redeemed INTEGER NOT NULL DEFAULT 0",
+                  "pay_ref TEXT NOT NULL DEFAULT ''"],
+    }
+    for table, columns in new_columns.items():
+        have = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
+        for column in columns:
+            if column.split()[0] not in have:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
     for k, v in DEFAULT_SETTINGS.items():
         c.execute("INSERT OR IGNORE INTO settings VALUES(?,?)", (k, v))
+    from logic import new_barcode  # every item gets a barcode, including older ones
+    for r in c.execute("SELECT id FROM items WHERE active=1 AND barcode IS NULL").fetchall():
+        c.execute("UPDATE items SET barcode=? WHERE id=?", (new_barcode(c, r["id"]), r["id"]))
     c.close()
 
 
 @contextmanager
 def tx(write=False):
-    """Ek request = ek transaction. Likhne wale counters line mein lagte hain."""
+    """One request = one transaction. Writers queue up."""
     c = connect()
     try:
         c.execute("BEGIN IMMEDIATE" if write else "BEGIN")

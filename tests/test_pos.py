@@ -1,4 +1,4 @@
-"""Automatic test: python -m unittest discover -s tests  (asli data ko nahi chhoota, temp folder use karta hai)"""
+"""Run: python -m unittest discover -s tests  (uses a temporary folder, never real data)"""
 import json
 import os
 import shutil
@@ -14,6 +14,7 @@ TMP = tempfile.mkdtemp()
 os.environ["POS_DATA"] = TMP
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import db  # noqa: E402
+import more  # noqa: E402
 import server  # noqa: E402
 
 
@@ -42,7 +43,7 @@ class POS(unittest.TestCase):
         self.assertEqual(code, status, f"{path}: {out}")
         return out
 
-    def test_full_day(self):
+    def test_0_full_day(self):
         T = self.call("setup", {"name": "Malik", "pin": "1234", "gstin": "27ABCDE1234F1Z5"})["token"]
         self.call("setup", {"name": "x", "pin": "1234"}, status=403)
         post = lambda p, b, s=200, t=None: self.call(p, b, t or T, s)
@@ -61,13 +62,13 @@ class POS(unittest.TestCase):
         self.assertEqual((s["subtotal"], s["total"], s["roundoff"]), (26563, 26600, 37))
         self.assertEqual((s["cgst"], s["sgst"], s["taxable"]), (500, 500, 25563))
         self.assertTrue(s["invoice_no"].endswith("/000001"))
-        self.assertEqual(post("sale", bill)["id"], s["id"], "retry se double bill nahi")
+        self.assertEqual(post("sale", bill)["id"], s["id"], "a retry must not bill twice")
         post("sale", {**bill, "discount": 1}, 409)
         post("sale", {**bill, "request_id": "r2", "cash": 1}, 400)
         stock = {i["id"]: i["stock"] for i in get("items")}
         self.assertEqual(stock, {a: 98000, b: 48750})
 
-        # partial return: pehle udhaar ghatega; phir baaki poora -> total bilkul barabar
+        # partial return reduces credit first; returning the rest matches the total exactly
         line_a, line_b = s["lines"][0]["id"], s["lines"][1]["id"]
         r1 = post("return", {"sale_id": s["id"], "qty": {line_a: 1}, "reason": "kharab"})
         self.assertEqual((r1["total"], r1["credit"], r1["cash"]), (10500, 10500, 0))
@@ -78,7 +79,7 @@ class POS(unittest.TestCase):
         rep = get("report")
         self.assertEqual((rep["profit"], sum(g["amount"] for g in rep["gst"]), rep["gst"][-1]["cgst"]), (0, 0, 0))
 
-        # purchase + weighted average + supplier khata
+        # purchase, weighted average cost, supplier ledger
         sup = post("supplier", {"name": "Gupta Traders"})["id"]
         p = post("purchase", {"supplier_id": sup, "bill_no": "G1", "paid": 500, "lines": [{"item_id": a, "qty": 100, "cost": 90}]})
         self.assertEqual(get("suppliers")[0]["balance"], 900000 - 50000)
@@ -87,7 +88,7 @@ class POS(unittest.TestCase):
         post("purchase", {"supplier_id": sup, "bill_no": "G1", "lines": [{"item_id": a, "qty": 1, "cost": 1}]}, 400)
         post("purchase/cancel", {"id": p["id"]})
 
-        # cashier ki limit
+        # cashier permissions
         post("user", {"name": "Raju", "pin": "5555", "role": "cashier"})
         C = self.call("login", {"name": "raju", "pin": "5555"})["token"]
         self.assertNotIn("cost", get("items", t=C)[0])
@@ -95,11 +96,11 @@ class POS(unittest.TestCase):
         post("item", {"name": "z", "price": 1}, 403, C)
         self.call("items", status=401)
 
-        # CSV import: galti par kuch bhi save nahi
+        # CSV import: nothing is saved if any row is wrong
         post("items/import", {"rows": [{"name": "Naya", "price": "10"}, {"name": "Bad", "price": "abc"}]}, 400)
         self.assertEqual(len(get("items")), 2)
 
-        # 8 counter se ek saath 80 bill: number lagataar, stock sahi
+        # 80 bills from 8 counters at once: numbers consecutive, stock correct
         before = next(i for i in get("items") if i["id"] == a)["stock"]
         one = lambda n: post("sale", {"request_id": f"c{n}", "counter": f"C{n % 8}", "cash": 105,
                                       "lines": [{"item_id": a, "qty": 1, "price": 105}]})["invoice_no"]
@@ -124,11 +125,11 @@ class POS(unittest.TestCase):
         post("shift/open", {"opening": 500}, t=C)
         post("shift/open", {"opening": 1}, 400, C)
         post("sale", {"request_id": "g1", "cash": 90, "lines": [{"item_id": item, "qty": 3, "price": 30}]}, t=C)
-        post("expense", {"amount": 40, "category": "chai-paani", "mode": "cash"}, t=C)
-        post("expense", {"amount": 100, "category": "bijli", "mode": "upi"}, t=C)
+        post("expense", {"amount": 40, "category": "refreshments", "mode": "cash"}, t=C)
+        post("expense", {"amount": 100, "category": "electricity", "mode": "upi"}, t=C)
         self.assertEqual(get("shift", t=C)["current"]["cash"]["expected"], 55000)
         self.assertEqual(post("shift/close", {"counted": 540}, t=C)["difference"], -1000)
-        self.assertIn("galla farak", [a["action"] for a in get("audit")])
+        self.assertIn("register difference", [a["action"] for a in get("audit")])
         get("audit", 403, C)
         get("dashboard", 403, C)
         r = next(x for x in get("reorder") if x["name"] == "Doodh")
@@ -142,6 +143,48 @@ class POS(unittest.TestCase):
         post("settings", {"upi_id": "galat"}, 400)
         self.assertGreaterEqual(get("dashboard")["today"], 9000)
         self.assertGreaterEqual(get("report")["expenses"], 14000)
+
+    def test_barcode_offers_points_stocktake(self):
+        with db.tx(write=True) as c:
+            if not c.execute("SELECT 1 FROM users WHERE name='Malik'").fetchone():
+                server.add_user(c, "Malik", "1234", "owner")
+                c.execute("UPDATE settings SET value='27ABCDE1234F1Z5' WHERE key='gstin'")
+        T = self.call("login", {"name": "Malik", "pin": "1234"})["token"]
+        post = lambda p, b, s=200: self.call(p, b, T, s)
+        get = lambda p: self.call(p, None, T)
+        item = post("item", {"name": "Soap", "price": "40", "mrp": "45", "bulk_qty": 6, "bulk_price": "35",
+                             "offer_price": "38", "category": "Personal care", "opening_stock": 100})
+        code = item["barcode"]
+        self.assertEqual((len(code), code[0], code[-1]), (13, "2", more.ean13_check(code[:12])))
+        self.assertEqual(more.ean13_check("400638133393"), "1")  # published EAN-13 example
+        post("item", {"name": "Bad", "price": "10", "offer_price": "11"}, 400)
+        row = next(i for i in get("items") if i["id"] == item["id"])
+        self.assertEqual([more.best_price(row, q) for q in (1000, 6000)], [3800, 3500])
+
+        post("settings", {"loyalty_per100": "2", "point_value": "1"})
+        cust = post("customer", {"name": "Meena"})["id"]
+        sell = lambda rid, qty, price, total, **kw: post("sale", {
+            "request_id": rid, "customer_id": cust, "upi": total, "pay_ref": "TXN1",
+            "lines": [{"item_id": item["id"], "qty": qty, "price": price}], **kw})
+        first = sell("p1", 10, 35, 350)
+        self.assertEqual((first["points_earned"], first["customer_points"]), (6, 6))
+        post("sale", {"request_id": "p2", "customer_id": cust, "cash": 0, "redeem_points": 99,
+                      "lines": [{"item_id": item["id"], "qty": 1, "price": 38}]}, 400)
+        second = sell("p3", 1, 38, 32, redeem_points=6)
+        self.assertEqual((second["total"], second["customer_points"]), (3200, 0))
+        post("return", {"sale_id": second["id"], "qty": {second["lines"][0]["id"]: 1}, "reason": "x"})
+        self.assertEqual(get(f"loyalty?id={cust}")["points"], 6)
+        post("return", {"sale_id": first["id"], "qty": {first["lines"][0]["id"]: 5}, "reason": "x"})
+        self.assertEqual(get(f"loyalty?id={cust}")["points"], 3)
+        post("return", {"sale_id": first["id"], "qty": {first["lines"][0]["id"]: 5}, "reason": "x"})
+        self.assertEqual(get(f"loyalty?id={cust}")["points"], 0)
+
+        self.assertEqual(post("stocktake", {"counts": {item["id"]: 90}})["changed"], 1)
+        self.assertEqual(next(i for i in get("items") if i["id"] == item["id"])["stock"], 90000)
+        self.assertIn("Personal care", [x["name"] for x in get("analytics")["categories"]])
+        self.assertTrue(any("TXN1" in e["ref"] for e in get("daybook")["entries"]))
+        self.assertEqual(get(f"customer/profile?id={cust}")["stats"]["spent"], 0)
+        post("settings", {"loyalty_per100": "0"})
 
 
 if __name__ == "__main__":
