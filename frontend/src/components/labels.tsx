@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label as FieldLabel } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { money } from "@/lib/money";
+import { LOOSE_UNITS, money } from "@/lib/money";
 import { printNode } from "@/lib/print";
 import type { Item } from "@/lib/types";
 
@@ -20,7 +20,7 @@ export const LABEL_SIZES: [LabelSize, string][] = [
   ["38x25", "Label roll 38 × 25 mm"],
   ["a4", "A4 sheet, 3 columns"],
 ];
-export type LabelItem = Pick<Item, "name" | "barcode" | "price" | "mrp">;
+export type LabelItem = Pick<Item, "name" | "barcode" | "price" | "mrp" | "unit">;
 export interface LabelEntry {
   item: LabelItem;
   copies: number;
@@ -65,6 +65,7 @@ export function PosLabel({ item, size }: { item: LabelItem; size: LabelSize }) {
       <Barcode code={item.barcode ?? ""} className="lcode" />
       <div className="lprice">
         {item.mrp ? `MRP ${money(item.mrp)}  ` : ""}Our price {money(item.price)}
+        {LOOSE_UNITS.includes(item.unit) && `/${item.unit}`}
       </div>
     </div>
   );
