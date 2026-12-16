@@ -15,6 +15,9 @@ use PDO;
  *
  * Ids, invoice numbers, ledgers, stock history and PINs are kept. Users keep their PIN: the old
  * hash is checked on their first login and then replaced. Nothing is written unless every table imports.
+ *
+ * It reads a private copy of pos.db and pos.db-wal (version 1 keeps its latest changes in the -wal file
+ * until it closes cleanly), so the original files are never touched and a read-only folder works.
  */
 class ImportSqlite extends Command
 {
@@ -24,7 +27,7 @@ class ImportSqlite extends Command
 
     protected $description = 'Import a version 1 SQLite database (data/pos.db) into MySQL';
 
-    private PDO $src;
+    private ?PDO $src = null;
 
     /** v1 table => v2 table, in an order that satisfies the foreign keys */
     private const TABLES = [
@@ -49,10 +52,32 @@ class ImportSqlite extends Command
 
             return self::FAILURE;
         }
-        // read-only, so a running version 1 server is not disturbed
-        $this->src = new PDO('sqlite:file:'.str_replace('\\', '/', realpath($path)).'?mode=ro', null, null, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        ]);
+        $dir = sys_get_temp_dir().DIRECTORY_SEPARATOR.'pos-import-'.bin2hex(random_bytes(6));
+        mkdir($dir, 0700);
+        try {
+            foreach (['', '-wal'] as $suffix) {
+                if (is_file($path.$suffix) && ! copy($path.$suffix, $dir.DIRECTORY_SEPARATOR.'pos.db'.$suffix)) {
+                    $this->error("Could not read {$path}{$suffix}");
+
+                    return self::FAILURE;
+                }
+            }
+            $this->src = new PDO('sqlite:'.$dir.DIRECTORY_SEPARATOR.'pos.db', null, null, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            ]);
+
+            return $this->import();
+        } finally {
+            $this->src = null; // closes the copy, so it can be deleted
+            foreach (glob($dir.DIRECTORY_SEPARATOR.'*') ?: [] as $file) {
+                @unlink($file);
+            }
+            @rmdir($dir);
+        }
+    }
+
+    private function import(): int
+    {
         $have = $this->src->query("SELECT name FROM sqlite_master WHERE type='table'")->fetchAll(PDO::FETCH_COLUMN);
         if (! in_array('sales', $have, true) || ! in_array('items', $have, true)) {
             $this->error('This does not look like a Kirana POS version 1 database.');

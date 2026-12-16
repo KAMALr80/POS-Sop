@@ -106,7 +106,7 @@ function SetupForm({ local, onDone }: { local: boolean; onDone: (s: Session) => 
           onChange={set("setup_code")}
           inputMode="numeric"
           className="sm:col-span-2"
-          hint={<>On the server computer run <code className="font-mono">php artisan pos:setup-code</code> (Docker: <code className="font-mono">docker compose exec api php artisan pos:setup-code</code>).</>}
+          hint={<>On the server computer run <code className="font-mono">php artisan pos:setup-code</code> (Docker: <code className="font-mono">docker compose logs api</code>).</>}
         />
       )}
       {error && (

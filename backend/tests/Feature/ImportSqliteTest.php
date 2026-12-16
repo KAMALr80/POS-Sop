@@ -62,4 +62,34 @@ class ImportSqliteTest extends TestCase
         // a second import into a database with data is refused
         $this->artisan('pos:import-sqlite', ['path' => __DIR__.'/../fixtures/v1_sample.db'])->assertFailed();
     }
+
+    public function test_changes_still_in_the_wal_file_are_imported_and_the_files_are_left_alone(): void
+    {
+        // version 1 was closed without a clean shutdown: its last change is only in pos.db-wal
+        $dir = sys_get_temp_dir().DIRECTORY_SEPARATOR.'pos-wal-test-'.bin2hex(random_bytes(4));
+        mkdir($dir.DIRECTORY_SEPARATOR.'copy', 0700, true);
+        copy(__DIR__.'/../fixtures/v1_sample.db', "{$dir}/live.db");
+        $live = new PDO("sqlite:{$dir}/live.db");
+        $live->exec('PRAGMA journal_mode=WAL');
+        $live->exec('PRAGMA wal_autocheckpoint=0');
+        $live->exec("UPDATE items SET name = 'Biscuit Gold' WHERE name = 'Biscuit'");
+        copy("{$dir}/live.db", "{$dir}/copy/pos.db");
+        copy("{$dir}/live.db-wal", "{$dir}/copy/pos.db-wal");
+        $live = null;
+        $before = [md5_file("{$dir}/copy/pos.db"), md5_file("{$dir}/copy/pos.db-wal")];
+
+        try {
+            $this->artisan('pos:import-sqlite', ['path' => "{$dir}/copy/pos.db"])->assertSuccessful();
+            $this->assertTrue(DB::table('items')->where('name', 'Biscuit Gold')->exists());
+            $this->assertFalse(DB::table('items')->where('name', 'Biscuit')->exists());
+            $this->assertSame($before, [md5_file("{$dir}/copy/pos.db"), md5_file("{$dir}/copy/pos.db-wal")]);
+            $this->assertSame(['pos.db', 'pos.db-wal'], array_values(array_diff(scandir("{$dir}/copy"), ['.', '..'])));
+        } finally {
+            foreach (array_merge(glob("{$dir}/copy/*"), glob("{$dir}/*.*")) as $f) {
+                @unlink($f);
+            }
+            @rmdir("{$dir}/copy");
+            @rmdir($dir);
+        }
+    }
 }

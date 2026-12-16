@@ -13,3 +13,6 @@ Every business rule here is a port of it; tests/fixtures/golden.json holds vecto
 - Tests need MySQL 8 (database pos_test, credentials from .env): `php artisan test`.
 - `php artisan pos:demo-data` fills an EMPTY database with a demo shop and weeks of sales (it refuses a
   database that has users). For trying the dashboard; never on a real shop.
+- Docker: `Dockerfile` (PHP 8.6 + Apache) and `docker/`. The entrypoint keeps APP_KEY in the storage volume,
+  runs migrations and prints the setup code; the scheduler is the same image started with `scheduler`.
+  `pos:import-sqlite` reads a temp copy of pos.db + pos.db-wal, so a read-only folder works.

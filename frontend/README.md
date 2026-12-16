@@ -17,6 +17,9 @@ npm run build
 API_URL=http://127.0.0.1:8000 npm start
 ```
 
+With Docker, `../docker-compose.yml` builds this app (see `Dockerfile`); on Windows without Docker,
+`../windows/start.bat` runs `node server.mjs` for you (see the root `README-v2.md`).
+
 Open http://localhost:3000 on the server computer, or `http://<server-ip>:3000` on any counter, tablet or
 phone on the shop network. `PORT` and `HOST` change where it listens. No internet is needed: fonts are
 bundled and nothing loads from a CDN.

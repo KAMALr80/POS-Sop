@@ -1,10 +1,8 @@
 # Version 2 plan: Laravel + MySQL + Next.js
 
-Status (2026-12-16): planned, not built. The Python app on `main` is the working version.
-
-Blocked on: `repo.packagist.org` is not allowed by the Claude session's network settings.
-It must be added to the allowed domains before Laravel can be installed. Composer downloads
-may also need `api.github.com` and `codeload.github.com`.
+Status (2026-12-16): built on the branch `v2-laravel-nextjs` in four phases, with Docker and Windows
+set-ups. See `README-v2.md` for running it. The Python app on `main` stays the working version until
+version 2 replaces it.
 
 ## Stack
 - `backend/`: latest Laravel the installed PHP supports, REST API, token auth, owner/cashier roles

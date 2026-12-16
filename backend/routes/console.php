@@ -36,6 +36,6 @@ Artisan::command('pos:restore {file} {--force}', function (string $file) {
     return 0;
 })->purpose('Replace the database with a backup file');
 
-// Daily backup. Needs `php artisan schedule:work` running (docker-compose and start-windows.bat do this).
+// Daily backup. Needs `php artisan schedule:work` running (docker-compose and windows\start.bat do this).
 Schedule::call(fn () => BackupService::create('auto'))->dailyAt('13:00')->name('pos-daily-backup')->withoutOverlapping();
 Schedule::call(fn () => BackupService::create('auto'))->dailyAt('22:30')->name('pos-night-backup')->withoutOverlapping();
