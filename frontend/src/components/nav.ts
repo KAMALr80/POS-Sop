@@ -71,4 +71,15 @@ export const NAV: { title: string; items: NavItem[] }[] = [
 ];
 
 /** Pages that exist so far; the menu shows only these. */
-export const BUILT = new Set(["/billing", "/bills", "/register", "/display"]);
+export const BUILT = new Set([
+  "/billing",
+  "/bills",
+  "/register",
+  "/inventory",
+  "/labels",
+  "/stocktake",
+  "/purchases",
+  "/customers",
+  "/settings",
+  "/display",
+]);

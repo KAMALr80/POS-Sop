@@ -156,3 +156,67 @@
     background: #fff;
   }
 }
+
+/* Barcode labels: real sizes in mm, white with black print in both themes */
+.pos-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #fff;
+  color: #000;
+  text-align: center;
+  line-height: 1.15;
+}
+.pos-label .lcode {
+  display: flex;
+  width: 94%;
+  flex: 1;
+  min-height: 0;
+}
+.pos-label .lcode svg {
+  width: 100%;
+  height: 100%;
+}
+.pos-label .lname,
+.pos-label .lprice {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 8pt;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.l50x25 {
+  width: 50mm;
+  height: 25mm;
+  padding: 1mm;
+}
+.l38x25 {
+  width: 38mm;
+  height: 25mm;
+  padding: 1mm;
+}
+.l38x25 .lname,
+.l38x25 .lprice {
+  font-size: 6.5pt;
+}
+.la4 {
+  width: 64mm;
+  height: 34mm;
+  padding: 2mm;
+}
+.label-roll .pos-label {
+  break-after: page;
+}
+.label-roll .pos-label:last-child {
+  break-after: auto;
+}
+.label-sheet {
+  display: flex;
+  flex-wrap: wrap;
+}
+.label-sheet .pos-label {
+  break-inside: avoid;
+}

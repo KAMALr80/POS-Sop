@@ -190,3 +190,61 @@ export interface Expense {
   note: string;
   user: string;
 }
+
+export interface StockMove {
+  ts: string;
+  qty: number;
+  reason: string;
+  ref: string;
+  user: string;
+}
+
+/** A row of a customer's or supplier's account. Positive amount = they owe more (customer) / we owe more (supplier). */
+export interface LedgerRow {
+  id: number;
+  ts: string;
+  kind: string;
+  amount: number;
+  mode: string;
+  note: string;
+  user: string;
+}
+
+export interface PurchaseLine {
+  purchase_id: number;
+  name: string;
+  unit: string;
+  qty: number;
+  cost: number;
+  amount: number;
+  expiry: string | null;
+}
+
+export interface Purchase {
+  id: number;
+  supplier_id: number;
+  supplier: string;
+  bill_no: string;
+  ts: string;
+  total: number;
+  paid: number;
+  mode: string;
+  cancelled: boolean;
+  lines: PurchaseLine[];
+}
+
+export interface CustomerProfile {
+  customer: Pick<Customer, "id" | "name" | "phone" | "gstin" | "address" | "credit_limit">;
+  stats: { visits: number; spent: number; last: string | null };
+  points: number;
+  balance: number;
+  bills: { id: number; invoice_no: string; ts: string; total: number; credit: number }[];
+  top: { name: string; unit: string; qty: number; amount: number }[];
+}
+
+export interface StaffUser {
+  id: number;
+  name: string;
+  role: Role;
+  active: boolean;
+}

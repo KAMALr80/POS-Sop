@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Store, Sun } from "lucide-react";
+import { Lock, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Store, Sun } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -21,6 +21,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { BUILT, NAV, type NavItem } from "@/components/nav";
+import { EmptyState } from "@/components/states";
 import { get } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useIsClient, useMediaQuery } from "@/lib/client";
@@ -173,6 +174,29 @@ function UserMenu() {
   );
 }
 
+/** Owner pages opened by a cashier (typed URL, old bookmark) explain instead of failing on 403s. */
+function OwnerOnly({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const { isOwner } = useAuth();
+  const page = NAV.flatMap((g) => g.items).find((i) => pathname === i.href || pathname.startsWith(i.href + "/"));
+  if (page?.owner && !isOwner) {
+    return (
+      <EmptyState
+        icon={Lock}
+        title={`${page.label} is for the owner`}
+        hint="Ask the owner to open this page, or log in with an owner account."
+        action={
+          <Button asChild variant="outline">
+            <Link href="/billing">Go to billing</Link>
+          </Button>
+        }
+        className="flex-1"
+      />
+    );
+  }
+  return children;
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, ready } = useAuth();
   const router = useRouter();
@@ -247,7 +271,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <ThemeMenu />
           <UserMenu />
         </header>
-        <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+        <main className="flex min-w-0 flex-1 flex-col">
+          <OwnerOnly>{children}</OwnerOnly>
+        </main>
       </div>
     </div>
   );
