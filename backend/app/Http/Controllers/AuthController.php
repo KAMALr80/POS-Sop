@@ -17,7 +17,7 @@ class AuthController extends Controller
     /** Is the browser on the server computer itself? */
     private function local(Request $request): bool
     {
-        return in_array($request->ip(), ['127.0.0.1', '::1'], true);
+        return in_array(preg_replace('/^::ffff:/i', '', (string) $request->ip()), ['127.0.0.1', '::1'], true);
     }
 
     public function boot(Request $request): JsonResponse
