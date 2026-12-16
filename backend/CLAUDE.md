@@ -11,3 +11,5 @@ Every business rule here is a port of it; tests/fixtures/golden.json holds vecto
   financial year from doc_counters under a row lock. MySQL runs at READ COMMITTED (config/database.php).
 - Permissions are route middleware: `pos` (logged-in, active) and `owner`. PermissionTest checks every route.
 - Tests need MySQL 8 (database pos_test, credentials from .env): `php artisan test`.
+- `php artisan pos:demo-data` fills an EMPTY database with a demo shop and weeks of sales (it refuses a
+  database that has users). For trying the dashboard; never on a real shop.

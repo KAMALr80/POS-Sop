@@ -118,3 +118,8 @@ export function dateText(ymd: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return ymd;
   return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 }
+
+/** 1 -> "1 day", 4 -> "4 days", 0 -> "Today" */
+export function daysText(n: number): string {
+  return n === 0 ? "Today" : `${n} ${Math.abs(n) === 1 ? "day" : "days"}`;
+}

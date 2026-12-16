@@ -29,3 +29,6 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
   not set from effects; the react-hooks lint rules enforce this.
 - When a page is built, add its path to `BUILT` in src/components/nav.ts.
 - Checks: `npm run lint`, `npx tsc --noEmit`, `npm run build`.
+- Charts: use src/components/charts.tsx. Series colours are `--series-1..4` in globals.css, checked for
+  colour-blind separation in light and dark; keep their order (cash is always series 1).
+- Formatting: Prettier with .prettierrc.json (print width 160, like the rest of the code).

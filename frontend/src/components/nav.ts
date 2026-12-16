@@ -79,7 +79,13 @@ export const BUILT = new Set([
   "/labels",
   "/stocktake",
   "/purchases",
+  "/alerts",
   "/customers",
+  "/dashboard",
+  "/reports",
+  "/analytics",
+  "/daybook",
+  "/audit",
   "/settings",
   "/display",
 ]);

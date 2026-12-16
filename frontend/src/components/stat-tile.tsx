@@ -26,7 +26,7 @@ export function StatTile({
           {value === null ? (
             <div className="bg-muted mt-1.5 h-7 w-20 animate-pulse rounded" />
           ) : (
-            <p className={cn("tabular mt-0.5 truncate text-2xl font-semibold tracking-tight", tone === "bad" && "text-destructive", tone === "good" && "text-success")}>
+            <p className={cn("mt-0.5 truncate text-2xl font-semibold tracking-tight", tone === "bad" && "text-destructive", tone === "good" && "text-success")}>
               {value}
             </p>
           )}

@@ -248,3 +248,166 @@ export interface StaffUser {
   role: Role;
   active: boolean;
 }
+
+/* ---------- reports (phase 4) ---------- */
+
+export interface PayMix {
+  cash: number;
+  upi: number;
+  card: number;
+  credit: number;
+}
+
+export interface NamedAmount {
+  name: string;
+  amount: number;
+  profit: number;
+}
+
+export interface HourRow {
+  hour: number;
+  bills: number;
+  amount: number;
+}
+
+export interface TopItem {
+  item_id?: number;
+  name: string;
+  unit: string;
+  qty: number;
+  amount: number;
+  profit: number;
+}
+
+export interface ReorderRow {
+  id: number;
+  name: string;
+  unit: string;
+  stock: number;
+  min_stock: number;
+  per_day: number;
+  days_left: number | null;
+  order: number;
+  cost: number;
+}
+
+export interface ExpiringRow {
+  id: number;
+  item_id: number;
+  name: string;
+  unit: string;
+  stock: number;
+  qty: number;
+  expiry: string;
+  supplier: string;
+}
+
+export interface Dashboard {
+  days_count: number;
+  today: number;
+  yesterday: number;
+  today_profit: number;
+  days: { date: string; total: number; bills: number; profit: number }[];
+  period_total: number;
+  period_bills: number;
+  average_bill: number;
+  payments: PayMix & { bills: number };
+  payment_mix: PayMix;
+  categories: NamedAmount[];
+  hours: HourRow[];
+  top_items: TopItem[];
+  reorder: number;
+  low_stock: ReorderRow[];
+  expiring: number;
+  expiring_list: ExpiringRow[];
+  receivable: number;
+  open_shifts: { name: string; opened: string }[];
+}
+
+export interface TaxRow {
+  gst_rate: number;
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  amount: number;
+}
+
+export interface Report {
+  from: string;
+  to: string;
+  sales: PayMix & {
+    bills: number;
+    total: number;
+    discount: number;
+    taxable: number;
+    cgst: number;
+    sgst: number;
+  };
+  returns: {
+    total: number;
+    cash: number;
+    upi: number;
+    credit: number;
+    taxable: number;
+    cgst: number;
+    sgst: number;
+  };
+  collected: Record<string, number>;
+  paid_out: Record<string, number>;
+  profit: number;
+  expenses: number;
+  expense_breakdown: { category: string; mode: string; amount: number }[];
+  net_profit: number;
+  cash_in_hand: number;
+  gst: TaxRow[];
+  hsn: (TaxRow & { hsn: string; unit: string; qty: number })[];
+  top: TopItem[];
+  cashiers: {
+    name: string;
+    counter: string;
+    bills: number;
+    total: number;
+    cash: number;
+  }[];
+  purchases: number;
+  stock_value: number;
+  receivable: number;
+  payable: number;
+}
+
+export interface Analytics {
+  categories: NamedAmount[];
+  brands: NamedAmount[];
+  hours: HourRow[];
+  months: { month: string; amount: number; profit: number }[];
+  customers: {
+    id: number;
+    name: string;
+    phone: string;
+    bills: number;
+    amount: number;
+  }[];
+  dead: {
+    id: number;
+    name: string;
+    unit: string;
+    stock: number;
+    value: number;
+  }[];
+}
+
+export interface DaybookEntry {
+  ts: string;
+  kind: string;
+  mode: string;
+  ref: string;
+  amount: number;
+}
+
+export interface AuditRow {
+  id: number;
+  ts: string;
+  action: string;
+  detail: string;
+  user: string;
+}

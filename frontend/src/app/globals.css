@@ -76,6 +76,11 @@
   --chart-3: oklch(0.72 0.15 75);
   --chart-4: oklch(0.6 0.17 330);
   --chart-5: oklch(0.6 0.04 220);
+  /* chart series: validated for colour-blind separation (dataviz validator), in this fixed order */
+  --series-1: #007d5b;
+  --series-2: #f47230;
+  --series-3: #257de0;
+  --series-4: #f2a600;
   --radius: 0.7rem;
   --sidebar: oklch(0.22 0.028 200);
   --sidebar-foreground: oklch(0.86 0.015 190);
@@ -113,6 +118,10 @@
   --chart-3: oklch(0.8 0.14 78);
   --chart-4: oklch(0.7 0.16 330);
   --chart-5: oklch(0.68 0.03 220);
+  --series-1: #1aab81;
+  --series-2: #e76624;
+  --series-3: #338ced;
+  --series-4: #d28e05;
   --sidebar: oklch(0.14 0.012 225);
   --sidebar-foreground: oklch(0.82 0.012 210);
   --sidebar-primary: oklch(0.74 0.14 165);
@@ -219,4 +228,38 @@
 }
 .label-sheet .pos-label {
   break-inside: avoid;
+}
+
+/* Printed reports: plain black on white tables */
+.print-doc {
+  font-size: 9.5pt;
+  line-height: 1.35;
+}
+.print-doc h1 {
+  font-size: 14pt;
+  font-weight: 600;
+}
+.print-doc h2 {
+  margin: 12pt 0 4pt;
+  font-size: 11pt;
+  font-weight: 600;
+}
+.print-doc table {
+  width: 100%;
+  margin-top: 4pt;
+  border-collapse: collapse;
+}
+.print-doc th,
+.print-doc td {
+  padding: 2.5pt 4pt;
+  border-bottom: 0.5pt solid #bbb;
+  text-align: left;
+}
+.print-doc th {
+  border-bottom: 1pt solid #000;
+  font-weight: 600;
+}
+.print-doc .r {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
