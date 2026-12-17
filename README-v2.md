@@ -8,7 +8,7 @@ version 1 (the Python app in this folder), rebuilt as:
 |---|---|---|
 | Web app (every counter opens it in a browser) | `frontend/` | Next.js 16, React 19, TypeScript, Tailwind CSS, shadcn/ui |
 | API (all business rules, permissions) | `backend/` | Laravel 13 on PHP 8.3 or newer |
-| Database | | MySQL 8.4 LTS |
+| Database | | MySQL 8.4 LTS, or MariaDB 10.11+ (the "MySQL" in XAMPP) |
 
 What changes for the shop:
 - Several counters can bill at the same moment. Invoice numbers stay consecutive per financial year
@@ -17,66 +17,24 @@ What changes for the shop:
 - Nothing is loaded from the internet while the shop works. Fonts and scripts are part of the app.
 
 Run **one** of the two set-ups below on the shop's server computer. Every other counter, tablet or
-phone only needs a browser on the same network.
+phone only needs a browser on the same network. Set-up A needs no Docker.
 
 ---
 
-## A. With Docker (simplest to keep running)
-
-Works on Windows 10/11 with Docker Desktop, and on Linux. Needs about 5 GB of free disk and 8 GB RAM.
-
-1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it.
-   In Docker Desktop, turn on **Settings > General > Start Docker Desktop when you sign in**.
-   Docker keeps its data on C: (change it under **Settings > Resources > Advanced > Disk image location**).
-   That drive needs about 5 GB free; a full drive stops Docker. Keep it on an SSD: on a hard disk the
-   first start takes many minutes and MySQL is much slower.
-2. Put this folder somewhere permanent, for example `D:\pos`.
-3. In that folder copy `.env.example` to `.env` and open it in Notepad. Change both passwords
-   (letters and digits). Do this before the first start: MySQL keeps the passwords it started with.
-4. Open a terminal in the folder and start everything. The first start needs internet to download
-   the images and takes a few minutes.
-   ```
-   docker compose up -d --build
-   ```
-5. Show the first-time setup code:
-   ```
-   docker compose logs api
-   ```
-6. Open `http://localhost:3000`, fill in the shop details and the owner account, and enter the setup code.
-
-The four parts restart on their own after a power cut once Docker Desktop is running.
-
-| Task | Command |
-|---|---|
-| Status | `docker compose ps` |
-| Stop / start | `docker compose stop` / `docker compose start` |
-| API errors | `docker compose logs api` |
-| Backup now | `docker compose exec -u www-data api php artisan pos:backup` |
-
-Data is kept in the Docker volumes `kirana-pos_mysql-data` and `kirana-pos_api-storage`, and backups in
-the `backups` folder. **Never run `docker compose down -v`**: `-v` deletes the database.
-
-Notes:
-- Only port 3000 is opened. MySQL and the API are reachable only by the other containers.
-- Change the port with `WEB_PORT` in `.env`. If your shop network already uses addresses `10.89.77.x`,
-  change `POS_NET_PREFIX`.
-- The containers run on India time (`Asia/Kolkata`).
-- On Docker Desktop (Windows) the API sees every counter as the same address. The wrong-PIN limit
-  (8 tries a minute) then counts all counters together, and first-time setup always needs the setup
-  code. On a Linux server each counter keeps its own address.
-
-## B. Windows without Docker
+## A. Windows without Docker (recommended)
 
 ### Install these first
 | Program | Where | Notes |
 |---|---|---|
-| MySQL 8.4 LTS Community Server | [dev.mysql.com/downloads/mysql](https://dev.mysql.com/downloads/mysql/) (MSI installer, version 8.4) | Install as a Windows service that starts with Windows. Note the root password. |
+| A database: XAMPP's MySQL (MariaDB 10.11 or newer), or MySQL 8.4 LTS Community Server | [apachefriends.org](https://www.apachefriends.org/), or [dev.mysql.com/downloads/mysql](https://dev.mysql.com/downloads/mysql/) (MSI installer, version 8.4) | It must start with Windows: in the XAMPP Control Panel (run as administrator) tick **Service** next to MySQL; MySQL 8.4 installs as a service. Note the root password (XAMPP: empty). |
 | PHP 8.3 or newer | [windows.php.net/download](https://windows.php.net/download/) (x64 Thread Safe zip), or XAMPP with PHP 8.3+ | Add the PHP folder to PATH. In `php.ini` enable `pdo_mysql`, `mbstring`, `openssl`, `fileinfo`, and `pdo_sqlite` (needed only to import version 1 data). |
 | Composer 2 | [getcomposer.org/download](https://getcomposer.org/download/) (Composer-Setup.exe) | |
 | Node.js LTS | [nodejs.org](https://nodejs.org/) | |
 
-**MySQL, not MariaDB.** The "MySQL" inside XAMPP is MariaDB, which version 2 is not tested with. Both use
-port 3306: stop XAMPP's MySQL, or install MySQL 8.4 on port 3307 and run `windows\install.bat -DbPort 3307`.
+**XAMPP works.** The "MySQL" inside XAMPP is MariaDB. Version 2 is tested with MariaDB 10.11 and MySQL 8.4.
+To see the version, open XAMPP's **Shell** and run `mysql --version`. If it is older than 10.11, install
+MySQL 8.4 instead (on port 3307 if XAMPP keeps 3306, then run `windows\install.bat -DbPort 3307`).
+Other XAMPP databases are not touched: version 2 uses only its own database `pos` and user `pos`.
 
 ### Install
 1. Put this folder somewhere permanent, for example `D:\pos`.
@@ -125,6 +83,50 @@ backup scheduler.
 
 Version 1 also uses port 8000. Stop version 1 before starting version 2, or start with
 `windows\start.bat -ApiPort 8010`. Change the web port with `windows\start.bat -WebPort 3001`.
+
+## B. With Docker (optional)
+
+Works on Windows 10/11 with Docker Desktop, and on Linux. Needs about 5 GB of free disk and 8 GB RAM.
+
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it.
+   In Docker Desktop, turn on **Settings > General > Start Docker Desktop when you sign in**.
+   Docker keeps its data on C: (change it under **Settings > Resources > Advanced > Disk image location**).
+   That drive needs about 5 GB free; a full drive stops Docker. Keep it on an SSD: on a hard disk the
+   first start takes many minutes and MySQL is much slower.
+2. Put this folder somewhere permanent, for example `D:\pos`.
+3. In that folder copy `.env.example` to `.env` and open it in Notepad. Change both passwords
+   (letters and digits). Do this before the first start: MySQL keeps the passwords it started with.
+4. Open a terminal in the folder and start everything. The first start needs internet to download
+   the images and takes a few minutes.
+   ```
+   docker compose up -d --build
+   ```
+5. Show the first-time setup code:
+   ```
+   docker compose logs api
+   ```
+6. Open `http://localhost:3000`, fill in the shop details and the owner account, and enter the setup code.
+
+The four parts restart on their own after a power cut once Docker Desktop is running.
+
+| Task | Command |
+|---|---|
+| Status | `docker compose ps` |
+| Stop / start | `docker compose stop` / `docker compose start` |
+| API errors | `docker compose logs api` |
+| Backup now | `docker compose exec -u www-data api php artisan pos:backup` |
+
+Data is kept in the Docker volumes `kirana-pos_mysql-data` and `kirana-pos_api-storage`, and backups in
+the `backups` folder. **Never run `docker compose down -v`**: `-v` deletes the database.
+
+Notes:
+- Only port 3000 is opened. MySQL and the API are reachable only by the other containers.
+- Change the port with `WEB_PORT` in `.env`. If your shop network already uses addresses `10.89.77.x`,
+  change `POS_NET_PREFIX`.
+- The containers run on India time (`Asia/Kolkata`).
+- On Docker Desktop (Windows) the API sees every counter as the same address. The wrong-PIN limit
+  (8 tries a minute) then counts all counters together, and first-time setup always needs the setup
+  code. On a Linux server each counter keeps its own address.
 
 ---
 
@@ -179,11 +181,11 @@ F2 scan or search · F9 payment · F4 hold · Enter add item · Esc close the re
 ## Troubleshooting
 | Problem | What to do |
 |---|---|
-| "The POS server is not answering" | The API or MySQL is stopped. Docker: `docker compose ps`. Windows: is the `start.bat` window open and the MySQL service running? |
+| "The POS server is not answering" | The API or MySQL is stopped. Windows: is the `start.bat` window open, and MySQL running (XAMPP Control Panel: MySQL green)? Docker: `docker compose ps`. |
 | `start.bat` says port 8000 is in use | Version 1 is probably running. Stop it, or use `-ApiPort 8010`. |
 | Other counters cannot open the POS | Firewall rule for port 3000, network set to Private, same Wi-Fi as the server. |
 | "Too many wrong attempts" | Wait one minute. |
-| Errors | Docker: `docker compose logs api`. Windows: `backend\storage\logs`. |
+| Errors | Windows: `backend\storage\logs`. Docker: `docker compose logs api`. |
 
 ## Limits
 - Plain HTTP on the shop network: use only your own password-protected Wi-Fi and never expose it to the internet.
@@ -206,16 +208,23 @@ F2 scan or search · F9 payment · F4 hold · Enter add item · Esc close the re
 
 Rules that hold everywhere: money is integer paise and quantity integer thousandths (never floats);
 prices include GST and are split into CGST and SGST exactly as `logic.py` does; every write is one
-database transaction with row locks; permissions are checked by the API.
+database transaction with row locks; permissions are checked by the API. SQL must run on MySQL 8 and on
+MariaDB: MariaDB's ONLY_FULL_GROUP_BY does not match a GROUP BY expression with the same expression in
+SELECT, so group by a plain column (work the value out in a derived table first).
 
-Development, with MySQL 8.4 in Docker on port 3307:
+Development, with a local MySQL 8 or MariaDB 10.11+ (XAMPP is fine). As root, create the databases
+`pos` and `pos_test` (the tests use it) and a user `pos` with all rights on both:
 ```
-docker run -d --name pos-mysql-dev -p 127.0.0.1:3307:3306 -e MYSQL_ROOT_PASSWORD=devroot -e MYSQL_DATABASE=pos -e MYSQL_USER=pos -e MYSQL_PASSWORD=pos mysql:8.4
-# also create the database pos_test and grant it to pos (the tests use it)
+CREATE DATABASE pos CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE pos_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'pos'@'localhost' IDENTIFIED BY 'pos';
+CREATE USER 'pos'@'127.0.0.1' IDENTIFIED BY 'pos';
+GRANT ALL ON pos.* TO 'pos'@'localhost'; GRANT ALL ON pos_test.* TO 'pos'@'localhost';
+GRANT ALL ON pos.* TO 'pos'@'127.0.0.1'; GRANT ALL ON pos_test.* TO 'pos'@'127.0.0.1';
 
 cd backend
 composer install
-copy .env.example .env      # DB_PORT=3307, DB_PASSWORD=pos, APP_ENV=local, APP_DEBUG=true
+copy .env.example .env      # DB_PASSWORD=pos, APP_ENV=local, APP_DEBUG=true
 php artisan key:generate
 php artisan migrate
 php artisan serve --port=8001

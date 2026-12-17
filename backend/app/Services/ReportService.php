@@ -112,9 +112,11 @@ final class ReportService
         $r = self::span($from, $to);
         $r2 = [...$r, ...$r];
         $ints = ['amount', 'profit', 'bills', 'hour', 'qty', 'stock', 'value'];
-        $group = fn (string $col) => self::rows(self::NET."SELECT COALESCE(NULLIF(i.{$col},''),'(none)') name, SUM(x.amount) amount,
-            SUM(x.taxable - x.cost) profit FROM x JOIN items i ON i.id = x.item_id
-            GROUP BY COALESCE(NULLIF(i.{$col},''),'(none)') ORDER BY amount DESC", $r2, $ints);
+        // The label is worked out in a derived table and grouped by name: MariaDB does not match an
+        // expression in GROUP BY against the same expression in SELECT under ONLY_FULL_GROUP_BY.
+        $group = fn (string $col) => self::rows(self::NET."SELECT g.label name, SUM(g.amount) amount, SUM(g.profit) profit
+            FROM (SELECT COALESCE(NULLIF(i.{$col},''),'(none)') label, x.amount, x.taxable - x.cost profit
+            FROM x JOIN items i ON i.id = x.item_id) g GROUP BY g.label ORDER BY amount DESC", $r2, $ints);
         $since = Pos::today()->subDays(60)->toDateString().' 00:00:00';
         $all = ['1000-01-01 00:00:00', '9999-12-31 23:59:59'];
 

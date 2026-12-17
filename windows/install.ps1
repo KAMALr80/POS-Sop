@@ -2,7 +2,7 @@
 #
 #   Double-click windows\install.bat   (or: powershell -ExecutionPolicy Bypass -File windows\install.ps1)
 #
-# Needs PHP 8.3+, Composer, MySQL 8.4 and Node.js LTS (see README-v2.md). Needs internet once, to
+# Needs PHP 8.3+, Composer, MySQL 8.4 (or the MariaDB 10.11+ in XAMPP) and Node.js LTS (see README-v2.md). Needs internet once, to
 # download the packages. Safe to run again after updating the code: it keeps backend\.env and the data.
 param(
     [string]$DbHost = "127.0.0.1",
@@ -62,8 +62,8 @@ if (Test-Path $envFile) {
     Write-Host "Keeping the existing backend\.env"
 } else {
     $text = [IO.File]::ReadAllText((Join-Path $backend ".env.example"))
-    Write-Host "MySQL 8.4 must be installed and running on $DbHost`:$DbPort."
-    $answer = Read-Host "Create the MySQL database '$DbName' and user '$DbUser' now? Needs the MySQL root password. [Y/n]"
+    Write-Host "MySQL 8.4 or MariaDB 10.11+ (for example XAMPP's MySQL) must be running on $DbHost`:$DbPort."
+    $answer = Read-Host "Create the MySQL database '$DbName' and user '$DbUser' now? Needs the MySQL root password (XAMPP: empty, just press Enter). [Y/n]"
     if ($answer -eq "" -or $answer -match '^[yY]') {
         $rootSecure = Read-Host "MySQL root password" -AsSecureString
         $rootPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($rootSecure))
@@ -78,8 +78,10 @@ try {
     exit(1);
 }
 $version = $pdo->query('SELECT VERSION()')->fetchColumn();
-if (stripos($version, 'mariadb') !== false || version_compare($version, '8.0', '<')) {
-    fwrite(STDERR, "This is $version. Version 2 needs MySQL 8 (8.4 LTS recommended), not MariaDB.\n");
+$maria = stripos($version, 'mariadb') !== false;
+preg_match('/^\d+(\.\d+)*/', $version, $num);
+if (version_compare($num[0] ?? '0', $maria ? '10.11' : '8.0', '<')) {
+    fwrite(STDERR, "This is $version. Version 2 needs MySQL 8.0+ (8.4 LTS recommended) or MariaDB 10.11+ (as in XAMPP).\n");
     exit(2);
 }
 $db = str_replace('`', '', $e('POS_DB_NAME'));
@@ -106,7 +108,7 @@ echo "MySQL $version: database $db and its user are ready.\n";
                 Remove-Item "Env:$k" -ErrorAction SilentlyContinue
             }
         }
-        if ($code -ne 0) { Fail "The database was not created. Check that MySQL 8.4 is running and the root password is right." }
+        if ($code -ne 0) { Fail "The database was not created. Check that MySQL or MariaDB is running and the root password is right." }
     } else {
         do {
             $dbPassword = Read-Host "Password of the existing MySQL user '$DbUser' (letters, digits, - and _ only)"

@@ -25,12 +25,12 @@ function Listening([int]$port) {
 }
 function UpOk {
     # /up is Laravel's health page; version 1 of the POS has none
-    try { return (Invoke-WebRequest -Uri "http://127.0.0.1:$ApiPort/up" -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200 } catch { return $false }
+    try { return (Invoke-WebRequest -Uri "http://127.0.0.1:$ApiPort/up" -UseBasicParsing -TimeoutSec 15).StatusCode -eq 200 } catch { return $false }
 }
 function ApiAnswers {
     # /api/boot also needs MySQL
     if (-not (UpOk)) { return $false }
-    try { return $null -ne (Invoke-RestMethod -Uri "http://127.0.0.1:$ApiPort/api/boot" -TimeoutSec 5).PSObject.Properties["setup"] } catch { return $false }
+    try { return $null -ne (Invoke-RestMethod -Uri "http://127.0.0.1:$ApiPort/api/boot" -TimeoutSec 20).PSObject.Properties["setup"] } catch { return $false }
 }
 function WaitFor([scriptblock]$test, [int]$seconds) {
     $until = (Get-Date).AddSeconds($seconds)
@@ -81,13 +81,14 @@ try {
     } else {
         Write-Host "Starting the API on port $ApiPort ..."
         $api = StartApi
-        if (-not (WaitFor { ApiAnswers } 30)) { Fail "The API did not start. See backend\storage\logs for errors (is MySQL running?)." }
+        # the first start after switching on can take a minute on a hard disk
+        if (-not (WaitFor { ApiAnswers } 120)) { Fail "The API did not start. See backend\storage\logs for errors (is MySQL running?)." }
     }
     $scheduler = StartScheduler
 
     Write-Host "Starting the web app on port $WebPort ..."
     $web = StartWeb
-    $ready = WaitFor { try { (Invoke-WebRequest -Uri "http://127.0.0.1:$WebPort/login" -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200 } catch { $false } } 60
+    $ready = WaitFor { try { (Invoke-WebRequest -Uri "http://127.0.0.1:$WebPort/login" -UseBasicParsing -TimeoutSec 10).StatusCode -eq 200 } catch { $false } } 120
     if (-not $ready) { Fail "The web app did not start. Run windows\install.bat again to rebuild it." }
 
     $addresses = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
