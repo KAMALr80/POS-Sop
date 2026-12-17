@@ -166,8 +166,18 @@ export default function LoginPage() {
         <div className="pointer-events-none absolute -top-24 -right-24 size-96 rounded-full bg-white/8 blur-2xl" />
       </div>
 
-      <div className="flex items-center justify-center p-6 sm:p-10">
-        <Card className="w-full max-w-md border-0 shadow-none sm:border sm:shadow-sm data-[wide=true]:max-w-xl" data-wide={boot.data?.setup ? "true" : "false"}>
+      <div className="flex min-h-screen flex-col lg:min-h-0 lg:items-center lg:justify-center lg:p-10">
+        {/* phones and tablets: a branded header, the form on a sheet below it, like an app start screen */}
+        <div className="from-primary relative overflow-hidden bg-gradient-to-br to-[oklch(0.33_0.07_200)] px-6 pt-[calc(env(safe-area-inset-top)+2.5rem)] pb-16 text-white lg:hidden">
+          <div className="pointer-events-none absolute -top-16 -right-16 size-56 rounded-full bg-white/10 blur-2xl" />
+          <div className="grid size-14 place-items-center rounded-2xl bg-white/15 shadow-lg backdrop-blur">
+            <Store className="size-7" />
+          </div>
+          <h1 className="mt-5 text-3xl font-semibold tracking-tight">Kirana POS</h1>
+          <p className="mt-1.5 max-w-xs text-sm text-white/80">Fast billing, honest stock, clear numbers. Works on your shop network.</p>
+        </div>
+        <div className="bg-background relative -mt-8 flex flex-1 justify-center rounded-t-[2rem] px-4 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-10 lg:mt-0 lg:w-full lg:flex-none lg:rounded-none lg:p-0">
+        <Card className="w-full max-w-md border-0 shadow-none sm:border sm:shadow-sm data-[wide=true]:max-w-xl max-sm:self-start max-sm:bg-transparent max-sm:ring-0" data-wide={boot.data?.setup ? "true" : "false"}>
           {boot.isPending ? (
             <CardContent className="space-y-4 py-8">
               <Skeleton className="h-7 w-40" />
@@ -193,6 +203,7 @@ export default function LoginPage() {
             </>
           )}
         </Card>
+        </div>
       </div>
     </div>
   );

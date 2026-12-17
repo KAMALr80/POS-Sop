@@ -144,6 +144,35 @@
   }
   html {
     @apply font-sans;
+    -webkit-tap-highlight-color: transparent;
+  }
+  a,
+  button,
+  input,
+  label,
+  select,
+  textarea,
+  [role="button"] {
+    touch-action: manipulation; /* no double-tap zoom delay on phones */
+  }
+}
+
+/* Phones: an app, not a web page. A grouped background so white cards stand out, and a soft fade
+   between screens (opacity only: a transform would move the fixed bars). */
+@media (width < 48rem) {
+  :root {
+    --background: oklch(0.965 0.006 180);
+  }
+  .dark {
+    --background: oklch(0.135 0.012 225);
+  }
+  body {
+    overscroll-behavior-y: none;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
   }
 }
 /* numbers line up in tables and totals */

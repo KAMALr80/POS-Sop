@@ -212,7 +212,12 @@ export function PaymentDialog({
               Create bill <Kbd className="bg-primary-foreground/15 text-primary-foreground ml-1">Enter</Kbd>
             </Button>
           </div>
-          <div className="bg-muted/50 flex flex-col items-center justify-center gap-2 rounded-xl p-3 text-center">
+          <div
+            className={cn(
+              "bg-muted/50 flex flex-col items-center justify-center gap-2 rounded-xl p-3 text-center",
+              !(settings.upi_id && (paise.upi ?? 0) > 0) && "max-md:hidden",
+            )}
+          >
             {settings.upi_id && (paise.upi ?? 0) > 0 ? (
               <>
                 <UpiQr upiId={settings.upi_id} shop={settings.shop_name} amount={paise.upi ?? 0} className="w-full max-w-44" />

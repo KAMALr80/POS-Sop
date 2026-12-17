@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Minus, PauseCircle, PlayCircle, Plus, ShoppingBasket, Trash2, UserPlus, X } from "lucide-react";
+import { ChevronRight, Loader2, Minus, PauseCircle, PlayCircle, Plus, ShoppingBasket, Trash2, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { PaymentDialog, type Payment } from "@/components/billing/payment-dialog";
@@ -114,7 +114,7 @@ function LineRow({
             ref={qtyRef}
             aria-label={`Quantity of ${line.name}`}
             inputMode="decimal"
-            className={cn("tabular h-9 text-center", loose ? "w-full" : "w-12 px-1")}
+            className={cn("tabular h-9 text-center", loose ? "w-24 sm:w-full" : "w-12 px-1")}
             value={qty}
             onChange={(e) => {
               setQty(e.target.value);
@@ -131,7 +131,7 @@ function LineRow({
             </Button>
           )}
         </div>
-        <div className="relative flex-1 sm:flex-none">
+        <div className="relative min-w-0 flex-1 sm:flex-none">
           <span className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs">₹</span>
           <Input
             aria-label={`Rate of ${line.name}`}
@@ -148,7 +148,7 @@ function LineRow({
             onKeyDown={enter}
           />
         </div>
-        <p className="tabular ml-auto text-right font-semibold sm:ml-0">{money(lineAmount(line.qty, line.price))}</p>
+        <p className="tabular ml-auto min-w-[4.5rem] text-right font-semibold sm:ml-0 sm:min-w-0">{money(lineAmount(line.qty, line.price))}</p>
         <Button
           variant="ghost"
           size="icon"
@@ -324,7 +324,7 @@ export default function BillingPage() {
   const points = loyalty.data?.points ?? 0;
 
   return (
-    <div className="grid flex-1 content-start gap-4 p-3 md:p-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:content-stretch lg:gap-5 lg:p-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+    <div className="grid flex-1 content-start gap-4 p-3 max-md:pb-24 md:p-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:content-stretch lg:gap-5 lg:p-5 xl:grid-cols-[minmax(0,1fr)_380px]">
       {/* left: scan + cart */}
       <section className="flex min-h-0 min-w-0 flex-col gap-3" aria-label="Bill">
         {loading ? (
@@ -332,7 +332,7 @@ export default function BillingPage() {
         ) : (
           <ItemSearch ref={search} items={items.data} onPick={add} autoFocus />
         )}
-        <div className="bg-card flex min-h-[240px] flex-1 flex-col overflow-hidden rounded-xl border shadow-xs max-lg:max-h-[46vh] lg:min-h-[320px]">
+        <div className="bg-card flex min-h-[240px] flex-1 flex-col overflow-hidden rounded-xl border shadow-xs max-md:min-h-0 max-md:rounded-2xl md:max-lg:max-h-[46vh] lg:min-h-[320px]">
           <div className="text-muted-foreground hidden grid-cols-[minmax(0,1fr)_132px_104px_96px_36px] gap-3 border-b px-4 py-2 text-xs font-medium tracking-wide uppercase sm:grid">
             <span>Item</span>
             <span className="text-center">Qty</span>
@@ -353,7 +353,10 @@ export default function BillingPage() {
                 title="The bill is empty"
                 hint={
                   <>
-                    Scan a barcode or type an item name. <Kbd>F2</Kbd> search · <Kbd>F9</Kbd> payment · <Kbd>F4</Kbd> hold
+                    <span className="md:hidden">Type an item name or scan its barcode in the box above.</span>
+                    <span className="max-md:hidden">
+                      Scan a barcode or type an item name. <Kbd>F2</Kbd> search · <Kbd>F9</Kbd> payment · <Kbd>F4</Kbd> hold
+                    </span>
                   </>
                 }
               />
@@ -393,8 +396,8 @@ export default function BillingPage() {
 
       {/* right: totals, customer, actions */}
       <aside className="flex flex-col gap-3" aria-label="Payment summary">
-        <div className="bg-card flex flex-col gap-4 rounded-xl border p-4 shadow-xs lg:sticky lg:top-[4.5rem]">
-          <div>
+        <div className="bg-card flex flex-col gap-4 rounded-xl border p-4 shadow-xs max-md:rounded-2xl lg:sticky lg:top-[4.5rem]">
+          <div className="max-md:hidden">
             <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Total</p>
             {loading || !t ? (
               <Skeleton className="mt-1 h-11 w-40" />
@@ -405,7 +408,7 @@ export default function BillingPage() {
             )}
           </div>
           {t && (
-            <div className="space-y-1.5 border-y py-3">
+            <div className="space-y-1.5 border-y py-3 max-md:border-t-0 max-md:pt-0">
               <SummaryRow label={`Subtotal · ${t.items} item${t.items === 1 ? "" : "s"}`} value={money(t.subtotal)} muted />
               {t.discount > 0 && <SummaryRow label="Discount" value={`-${money(t.discount)}`} muted />}
               {t.roundoff !== 0 && <SummaryRow label="Round off" value={money(t.roundoff)} muted />}
@@ -476,7 +479,7 @@ export default function BillingPage() {
             )}
           </div>
 
-          <Button size="lg" className="h-14 text-lg" onClick={openPay} disabled={loading}>
+          <Button size="lg" className="h-14 text-lg max-md:hidden" onClick={openPay} disabled={loading}>
             Payment <Kbd className="bg-primary-foreground/15 text-primary-foreground ml-1">F9</Kbd>
           </Button>
           <div className="grid grid-cols-2 gap-2">
@@ -510,6 +513,27 @@ export default function BillingPage() {
           )}
         </div>
       </aside>
+
+      {cart && t && cart.lines.length > 0 && (
+        <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 px-3 pb-2 md:hidden">
+          <button
+            type="button"
+            onClick={openPay}
+            disabled={loading}
+            aria-label={`Payment, total ${money(t.total)}`}
+            className="bg-primary text-primary-foreground shadow-primary/30 flex h-[3.75rem] w-full items-center gap-3 rounded-2xl px-3 shadow-lg transition active:scale-[0.99] disabled:opacity-60"
+          >
+            <span className="tabular grid size-9 shrink-0 place-items-center rounded-xl bg-white/15 text-sm font-semibold">{t.items}</span>
+            <span className="flex min-w-0 flex-col items-start leading-tight">
+              <span className="text-[11px] font-medium opacity-80">{t.discount > 0 ? `Total after ${money(t.discount)} off` : "Total"}</span>
+              <span className="tabular truncate text-xl font-semibold tracking-tight">{money(t.total)}</span>
+            </span>
+            <span className="ml-auto flex items-center gap-1 rounded-xl bg-white/15 px-3 py-2 text-base font-semibold">
+              Pay <ChevronRight className="size-5" />
+            </span>
+          </button>
+        </div>
+      )}
 
       {settings.data && t && (
         <PaymentDialog open={payOpen} onOpenChange={setPayOpen} total={t.total} customer={customer} settings={settings.data} onPay={pay} />

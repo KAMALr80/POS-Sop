@@ -47,7 +47,7 @@ export default function CustomersPage() {
           </Button>
         }
       />
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         <StatTile label="Customers" value={customers.isPending ? null : String(all.length)} />
         <StatTile label="To collect" value={customers.isPending ? null : money(toCollect)} tone={toCollect > 0 ? "bad" : undefined} />
         <StatTile label="Customers who owe" value={customers.isPending ? null : String(due.length)} />
@@ -61,7 +61,7 @@ export default function CustomersPage() {
           <Switch checked={dueOnly} onCheckedChange={setDueOnly} /> Only those who owe
         </Label>
       </div>
-      <Card className="gap-0 overflow-hidden py-0">
+      <Card className="gap-0 overflow-hidden py-0 max-md:rounded-2xl">
         {customers.isPending ? (
           <TableSkeleton />
         ) : customers.isError ? (
@@ -74,7 +74,7 @@ export default function CustomersPage() {
           />
         ) : (
           <Table>
-            <TableHeader>
+            <TableHeader className="max-md:hidden">
               <TableRow className="bg-muted/40">
                 <TableHead className="pl-4">Customer</TableHead>
                 <TableHead className="hidden md:table-cell">Last entry</TableHead>

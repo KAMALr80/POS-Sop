@@ -147,8 +147,8 @@ export function ItemForm({
             save.mutate();
           }}
         >
-          <fieldset className="grid gap-3 sm:grid-cols-6">
-            <TextField label="Name" value={f.name} onChange={set("name")} required autoFocus maxLength={120} className="sm:col-span-6" />
+          <fieldset className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+            <TextField label="Name" value={f.name} onChange={set("name")} required autoFocus maxLength={120} className="col-span-2 sm:col-span-6" />
             <TextField label="Category" value={f.category} onChange={set("category")} list="item-categories" maxLength={40} className="sm:col-span-2" />
             <datalist id="item-categories">
               {categories.map((c) => (
@@ -195,26 +195,26 @@ export function ItemForm({
             </FormField>
           </fieldset>
 
-          <fieldset className="grid gap-3 border-t pt-4 sm:grid-cols-3">
+          <fieldset className="grid grid-cols-2 gap-3 border-t pt-4 sm:grid-cols-3">
             <legend className="text-muted-foreground mb-1 text-xs font-medium tracking-wide uppercase">Price</legend>
             <MoneyField label="MRP ₹" value={f.mrp} onChange={set("mrp")} hint={loose ? "Blank for loose goods" : undefined} />
             <MoneyField label={`Selling price ₹${loose ? ` per ${f.unit}` : ""}`} value={f.price} onChange={set("price")} required />
             <MoneyField label="Purchase rate ₹" value={f.cost} onChange={set("cost")} hint="Incl. GST; purchases update it" />
           </fieldset>
 
-          <fieldset className="grid gap-3 border-t pt-4 sm:grid-cols-3">
+          <fieldset className="grid grid-cols-2 gap-3 border-t pt-4 sm:grid-cols-3">
             <legend className="text-muted-foreground mb-1 text-xs font-medium tracking-wide uppercase">Stock</legend>
             {!item && <TextField label={`Current stock (${f.unit})`} value={f.opening_stock} onChange={set("opening_stock")} inputMode="decimal" placeholder="0" />}
             <TextField label="Low-stock alert below" value={f.min_stock} onChange={set("min_stock")} inputMode="decimal" placeholder="0 = no alert" />
           </fieldset>
 
-          <fieldset className="grid gap-3 border-t pt-4 sm:grid-cols-3">
+          <fieldset className="grid grid-cols-2 gap-3 border-t pt-4 sm:grid-cols-3">
             <legend className="text-muted-foreground mb-1 text-xs font-medium tracking-wide uppercase">Offers (optional)</legend>
-            <MoneyField label="Offer price ₹" value={f.offer_price} onChange={set("offer_price")} />
+            <MoneyField label="Offer price ₹" value={f.offer_price} onChange={set("offer_price")} className="col-span-2 sm:col-span-1" />
             <TextField label="Offer from" type="date" value={f.offer_from} onChange={set("offer_from")} />
             <TextField label="Offer until" type="date" value={f.offer_to} onChange={set("offer_to")} />
             <TextField label="Bulk quantity" value={f.bulk_qty} onChange={set("bulk_qty")} inputMode="decimal" placeholder="e.g. 6" />
-            <MoneyField label="Price each at bulk quantity ₹" value={f.bulk_price} onChange={set("bulk_price")} className="sm:col-span-2" />
+            <MoneyField label="Price each at bulk quantity ₹" value={f.bulk_price} onChange={set("bulk_price")} className="col-span-2" />
           </fieldset>
 
           {error && (

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Lock, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Store, Sun } from "lucide-react";
+import { Lock, LogOut, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Store, Sun } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -17,9 +17,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { MobileTabBar, MobileTopBar } from "@/components/mobile-nav";
 import { BUILT, NAV, type NavItem } from "@/components/nav";
 import { EmptyState } from "@/components/states";
 import { get } from "@/lib/api";
@@ -29,7 +29,7 @@ import { counterName } from "@/lib/counter";
 import type { Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-function NavLinks({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
+function NavLinks({ collapsed }: { collapsed: boolean }) {
   const pathname = usePathname();
   const { isOwner } = useAuth();
   const visible = (i: NavItem) => (!i.owner || isOwner) && BUILT.has(i.href);
@@ -53,7 +53,6 @@ function NavLinks({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
                   key={item.href}
                   href={item.href}
                   target={item.external ? "pos_display" : undefined}
-                  onClick={onNavigate}
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "group flex h-9 items-center gap-3 rounded-lg px-2 text-sm font-medium transition-colors",
@@ -199,6 +198,7 @@ function OwnerOnly({ children }: { children: React.ReactNode }) {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, ready } = useAuth();
+  const pathname = usePathname();
   const router = useRouter();
   // the shell only renders after hydration (ready), so localStorage can be read here
   const [toggled, setToggled] = useState<boolean | null>(null);
@@ -206,7 +206,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // tablets get the icon rail so the billing screen keeps its width
   const wide = useMediaQuery("(min-width: 1280px)");
   const collapsed = chosen || !wide;
-  const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     if (ready && !user) router.replace("/login");
@@ -254,26 +253,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-        <SheetContent side="left" className="bg-sidebar border-sidebar-border w-64 p-0">
-          <SheetTitle className="sr-only">Menu</SheetTitle>
-          <Brand collapsed={false} />
-          <NavLinks collapsed={false} onNavigate={() => setMobileOpen(false)} />
-        </SheetContent>
-      </Sheet>
-
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="bg-background/85 supports-[backdrop-filter]:bg-background/70 sticky top-0 z-30 flex h-14 items-center gap-2 border-b px-3 backdrop-blur md:px-5">
-          <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu">
-            <Menu />
-          </Button>
+        <MobileTopBar />
+        <header className="bg-background/85 supports-[backdrop-filter]:bg-background/70 sticky top-0 z-30 hidden h-14 items-center gap-2 border-b px-5 backdrop-blur md:flex">
           <div className="flex-1" />
           <ThemeMenu />
           <UserMenu />
         </header>
-        <main className="flex min-w-0 flex-1 flex-col">
-          <OwnerOnly>{children}</OwnerOnly>
+        <main className="flex min-w-0 flex-1 flex-col max-md:pb-[calc(4rem+env(safe-area-inset-bottom))]">
+          {/* a soft fade between screens on phones; opacity only, so fixed bars inside stay put */}
+          <div key={pathname} className="flex min-w-0 flex-1 flex-col max-md:animate-[page-in_180ms_ease-out]">
+            <OwnerOnly>{children}</OwnerOnly>
+          </div>
         </main>
+        <MobileTabBar />
       </div>
     </div>
   );

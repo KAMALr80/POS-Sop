@@ -18,6 +18,7 @@ import { errorText, get } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { downloadCsv } from "@/lib/csv";
 import { money, today, when } from "@/lib/money";
+import { cn } from "@/lib/utils";
 import type { Sale, SaleRow } from "@/lib/types";
 
 const PAY = [
@@ -90,7 +91,7 @@ export default function BillsPage() {
           <Input className="h-9 pl-9" placeholder="Bill no. or customer, Enter" value={q} onChange={(e) => { setQ(e.target.value); if (!e.target.value) setSearch(""); }} />
         </form>
       </div>
-      <Card className="gap-0 overflow-hidden py-0">
+      <Card className="gap-0 overflow-hidden py-0 max-md:rounded-2xl">
         {sales.isPending ? (
           <TableSkeleton />
         ) : sales.isError ? (
@@ -98,6 +99,45 @@ export default function BillsPage() {
         ) : sales.data.length === 0 ? (
           <EmptyState icon={ReceiptIcon} title="No bills" hint={search ? "Nothing matches that search." : "No bill was made in this period."} />
         ) : (
+          <>
+          {/* phones: one tappable row per bill */}
+          <ul className="divide-y md:hidden">
+            {sales.data.map((s) => (
+              <li key={s.id}>
+                <button type="button" onClick={() => void openBill(s.id)} className="active:bg-muted/70 flex w-full items-center gap-3 px-4 py-3 text-left transition-colors">
+                  <span className="bg-primary/10 text-primary grid size-10 shrink-0 place-items-center rounded-xl">
+                    <ReceiptIcon className="size-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className={cn("truncate font-medium", !s.cust_name && "text-muted-foreground")}>{s.cust_name || "Walk-in"}</span>
+                      <span className="tabular shrink-0 font-semibold">{money(s.total)}</span>
+                    </span>
+                    <span className="text-muted-foreground mt-1 flex items-center justify-between gap-2 text-xs">
+                      <span className="truncate">
+                        <span className="font-mono">{s.invoice_no}</span> · {when(s.ts)}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1">
+                        {s.returned > 0 && <span className="text-destructive tabular">−{money(s.returned)}</span>}
+                        {PAY.filter(([k]) => s[k] > 0).map(([k, label]) => (
+                          <Badge key={k} variant={k === "credit" ? "destructive" : "secondary"} className="h-4 px-1.5 text-[10px] font-normal">
+                            {label}
+                          </Badge>
+                        ))}
+                      </span>
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+            <li className="bg-muted/40 flex items-center justify-between px-4 py-3 text-sm font-medium">
+              <span>
+                {sales.data.length} bill{sales.data.length === 1 ? "" : "s"}
+              </span>
+              <span className="tabular">{money(sum.total)}</span>
+            </li>
+          </ul>
+          <div className="max-md:hidden">
           <Table>
             <TableHeader>
               <TableRow className="bg-muted/40">
@@ -146,6 +186,8 @@ export default function BillsPage() {
               </TableRow>
             </TableFooter>
           </Table>
+          </div>
+          </>
         )}
       </Card>
       <ReceiptDialog sale={open} onClose={() => setOpen(null)} onReturn={isOwner ? (s) => { setOpen(null); setReturning(s); } : undefined} />

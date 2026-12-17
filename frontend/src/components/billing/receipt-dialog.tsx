@@ -65,7 +65,7 @@ export function ReceiptDialog({
               ) : (
                 <span />
               )}
-              <div className="flex gap-2">
+              <div className="flex gap-2 max-sm:grid max-sm:grid-cols-2 max-sm:[&>button]:h-12 max-sm:[&>button]:text-base">
                 <Button variant="outline" onClick={onClose}>
                   {fresh ? "Next bill" : "Close"} <Kbd>Esc</Kbd>
                 </Button>

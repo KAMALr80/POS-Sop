@@ -9,12 +9,19 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: { default: "Kirana POS", template: "%s · Kirana POS" },
   description: "Billing, stock, customers and reports for your shop",
+  applicationName: "Kirana POS",
+  // opened from the iPhone home screen it runs full screen, without Safari's bars
+  appleWebApp: { capable: true, title: "Kirana POS", statusBarStyle: "default" },
+  formatDetection: { telephone: false },
 };
 
+// Phones: the page reaches under the notch and home bar; the top and bottom bars pad themselves
+// with the safe-area insets.
 export const viewport: Viewport = {
+  viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f7faf9" },
-    { media: "(prefers-color-scheme: dark)", color: "#13181d" },
+    { media: "(prefers-color-scheme: light)", color: "#eff5f3" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b1114" },
   ],
 };
 

@@ -79,7 +79,7 @@ export default function DashboardPage() {
         </Card>
       ) : (
         <>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
             <TodayCard d={d} />
             <StatTile
               label="Today's profit (estimate)"
@@ -293,7 +293,7 @@ function TodayCard({ d }: { d?: Dashboard }) {
   const pct = d && d.yesterday > 0 ? Math.round((diff / d.yesterday) * 100) : null;
   const up = diff >= 0;
   return (
-    <Card className="gap-4 md:col-span-2 xl:row-span-2">
+    <Card className="col-span-2 gap-4 max-md:rounded-2xl xl:row-span-2">
       <CardHeader>
         <CardDescription className="font-medium">Today&apos;s sales</CardDescription>
         <CardAction>

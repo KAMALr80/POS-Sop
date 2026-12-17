@@ -254,7 +254,7 @@ export default function InventoryPage() {
         }
       />
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         <StatTile
           label="Items"
           value={items.isPending ? null : String(all.length)}
@@ -278,7 +278,7 @@ export default function InventoryPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-60 flex-1">
+        <div className="relative min-w-60 flex-1 max-md:basis-full">
           <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
           <Input
             className="h-9 pl-9"
@@ -306,7 +306,7 @@ export default function InventoryPage() {
         </Label>
       </div>
 
-      <Card className="gap-0 overflow-hidden py-0">
+      <Card className="gap-0 overflow-hidden py-0 max-md:rounded-2xl">
         {items.isPending ? (
           <TableSkeleton />
         ) : items.isError ? (
@@ -332,7 +332,7 @@ export default function InventoryPage() {
           />
         ) : (
           <Table>
-            <TableHeader>
+            <TableHeader className="max-md:hidden">
               <TableRow className="bg-muted/40">
                 <TableHead className="pl-4">Item</TableHead>
                 <TableHead className="hidden lg:table-cell">

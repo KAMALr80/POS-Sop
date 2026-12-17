@@ -47,6 +47,13 @@ function DialogOverlay({
   )
 }
 
+/**
+ * On phones every dialog opens as a sheet from the bottom edge, like a native app: full width,
+ * rounded top with a grab handle, clear of the home indicator, and scrolling inside itself.
+ */
+export const MOBILE_SHEET =
+  "max-sm:top-auto max-sm:bottom-0 max-sm:left-0 max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:max-h-[92dvh] max-sm:overflow-y-auto max-sm:overscroll-contain max-sm:rounded-t-[1.75rem] max-sm:rounded-b-none max-sm:px-5 max-sm:pt-8 max-sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] max-sm:shadow-2xl max-sm:ring-0 max-sm:duration-300 max-sm:ease-out max-sm:data-open:zoom-in-100 max-sm:data-open:slide-in-from-bottom max-sm:data-closed:zoom-out-100 max-sm:data-closed:slide-out-to-bottom max-sm:before:absolute max-sm:before:top-2.5 max-sm:before:left-1/2 max-sm:before:h-1.5 max-sm:before:w-10 max-sm:before:-translate-x-1/2 max-sm:before:rounded-full max-sm:before:bg-foreground/15"
+
 function DialogContent({
   className,
   children,
@@ -62,6 +69,7 @@ function DialogContent({
         data-slot="dialog-content"
         className={cn(
           "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          MOBILE_SHEET,
           className
         )}
         {...props}
@@ -71,7 +79,7 @@ function DialogContent({
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
             <Button
               variant="ghost"
-              className="absolute top-2 right-2"
+              className="absolute top-2 right-2 max-sm:top-3 max-sm:right-3 max-sm:rounded-full max-sm:bg-muted"
               size="icon-sm"
             >
               <XIcon
@@ -107,7 +115,7 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end",
+        "-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end max-sm:mx-0 max-sm:mb-0 max-sm:rounded-none max-sm:border-t-0 max-sm:bg-transparent max-sm:px-0 max-sm:pb-0 max-sm:[&>[data-slot=button]]:h-12 max-sm:[&>[data-slot=button]]:text-base",
         className
       )}
       {...props}
