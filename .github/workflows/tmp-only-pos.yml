@@ -1,0 +1,22 @@
+name: tmp only-pos
+on:
+  push:
+    branches: [tmp/only-pos]
+jobs:
+  t:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          Set-Content srv.js "require('http').createServer((q,r)=>r.end('x')).listen(+process.argv[2])"
+          Set-Content start.ps1 'while(1){ $p = Start-Process node -ArgumentList "srv.js 3000" -PassThru -NoNewWindow; $p.WaitForExit(); Start-Sleep 2 }'
+          Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File start.ps1"
+          Start-Process node -ArgumentList "srv.js 3100"
+          Start-Process node -ArgumentList "srv.js 12345"
+          Start-Sleep 6
+          3000,3100,12345 | % { "$_ before: " + [bool](Get-NetTCPConnection -LocalPort $_ -State Listen -EA SilentlyContinue) }
+          & powershell -NoProfile -ExecutionPolicy Bypass -File windows\only-pos.ps1
+          3000,3100,12345 | % { "$_ after: " + [bool](Get-NetTCPConnection -LocalPort $_ -State Listen -EA SilentlyContinue) }
+          if (Get-NetTCPConnection -LocalPort 3000,3100 -State Listen -EA SilentlyContinue) { exit 1 }
+          exit 0
