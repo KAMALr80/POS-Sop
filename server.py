@@ -18,8 +18,10 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlparse
 
+import admin
 import db
 import features
+import subs
 import logic
 import more
 from logic import Err
@@ -29,7 +31,11 @@ FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascrip
          "/style.css": ("style.css", "text/css"),
          "/advance.js": ("advance.js", "text/javascript"), "/qrcode.js": ("vendor/qrcode.js", "text/javascript"),
          "/jsbarcode.js": ("vendor/jsbarcode.js", "text/javascript"), "/more.js": ("more.js", "text/javascript"),
-         "/display": ("display.html", "text/html"), "/display.js": ("display.js", "text/javascript")}
+         "/display": ("display.html", "text/html"), "/display.js": ("display.js", "text/javascript"),
+         "/admin": ("admin.html", "text/html"), "/admin.js": ("admin.js", "text/javascript"),
+         "/admin.css": ("admin.css", "text/css"), "/subscription.js": ("subscription.js", "text/javascript"),
+         "/manifest.json": ("manifest.json", "application/manifest+json"),
+         "/icon-192.png": ("icon-192.png", "image/png"), "/icon-512.png": ("icon-512.png", "image/png")}
 MAX_BODY = 5 * 1024 * 1024
 FAILS = {}  # ip -> (count, locked_until)
 
@@ -69,7 +75,8 @@ def login(data, ip):
     if time.time() < until:
         raise Err("Too many wrong attempts. Try again in 1 minute.", 429)
     with db.tx(write=True) as c:
-        u = c.execute("SELECT * FROM users WHERE name=? AND active=1", (str(data.get("name", "")).strip(),)).fetchone()
+        who = str(data.get("name", "")).strip()
+        u = c.execute("SELECT * FROM users WHERE (name=? OR (email<>'' AND email=? COLLATE NOCASE)) AND active=1", (who, who)).fetchone()
         if u and hmac.compare_digest(u["pin_hash"], hash_pin(str(data.get("pin", "")), u["salt"])):
             FAILS.pop(ip, None)
             return new_session(c, u["id"])
@@ -95,7 +102,10 @@ def user_save(c, user, d):
     else:
         if uid == user["id"] and (role != "owner" or not active):
             raise Err("You cannot disable or demote yourself")
-        t = logic.one(c, "SELECT name FROM users WHERE id=?", (uid,))
+        t = logic.one(c, "SELECT name, role FROM users WHERE id=?", (uid,))
+        if (t["role"] == "owner" or role == "owner") and (d.get("pin") or role != t["role"]) \
+                and c.execute("SELECT 1 FROM admins").fetchone():
+            raise Err("Owner password and role can only be changed by the platform admin", 403)
         c.execute("UPDATE users SET role=?, active=? WHERE id=?", (role, active, uid))
         logic.audit(c, user, "user changed", f"{t['name']}: {role}, {'active' if active else 'disabled'}"
                     + (", new PIN" if d.get("pin") else ""))
@@ -113,6 +123,8 @@ GET = {
     "/api/customer/ledger": (logic.customer_ledger, False), "/api/sale": (logic.sale_get, False),
     "/api/sales": (logic.sales_list, False), "/api/held": (logic.held_list, False),
     "/api/settings": (logic.settings_get, False),
+    "/api/sub/status": (subs.status, False), "/api/sub/plans": (subs.plans_list, True), "/api/sub/order": (subs.order_get, True),
+    "/api/sub/history": (subs.history, True), "/api/sub/invoice": (subs.invoice, True),
     "/api/loyalty": (more.offers_info, False), "/api/customer/profile": (more.customer_profile, False),
     "/api/analytics": (more.analytics, True), "/api/daybook": (more.daybook, True),
     "/api/shift": (features.shift_get, False), "/api/expenses": (features.expenses_list, False),
@@ -123,6 +135,7 @@ GET = {
     "/api/stock/history": (logic.stock_history, True), "/api/users": (users_list, True),
 }
 POST = {
+    "/api/sub/checkout": (subs.checkout, True), "/api/sub/pay": (subs.pay, True), "/api/sub/cancel": (subs.cancel, True),
     "/api/stocktake": (more.stocktake, True),
     "/api/shift/open": (features.shift_open, False), "/api/shift/close": (features.shift_close, False),
     "/api/expense": (features.expense_add, False), "/api/expense/delete": (features.expense_delete, True),
@@ -150,7 +163,8 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, bytes):
             body = json.dumps(body).encode()
         self.send_response(status)
-        self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype != "application/octet-stream" else ""))
+        textual = ctype.startswith(("text/", "application/json", "application/manifest"))
+        self.send_header("Content-Type", ctype + ("; charset=utf-8" if textual else ""))
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -205,8 +219,12 @@ class Handler(BaseHTTPRequestHandler):
                     if c.execute("SELECT 1 FROM users").fetchone():
                         raise Err("Setup is already done", 403)
                     uid = add_user(c, logic.text(d.get("name"), "Name", True, 30), check_pin(d.get("pin")), "owner")
+                    if d.get("email"):
+                        c.execute("UPDATE users SET email=? WHERE id=?", (admin.check_email(d["email"]), uid))
                     logic.settings_save(c, {"id": uid}, {k: d[k] for k in ("shop_name", "gstin", "scheme") if k in d})
                     return self.send(200, new_session(c, uid))
+            if path.startswith("/api/admin/"):
+                return self.send(200, self.admin_api(method, path, query))
             if method == "POST" and path == "/api/login":
                 return self.send(200, login(self.body(), self.client_address[0]))
             if method == "GET" and path == "/api/backup":
@@ -230,6 +248,7 @@ class Handler(BaseHTTPRequestHandler):
                 u = self.user(c)
                 if owner_only and u["role"] != "owner":
                     raise Err("Only the owner can do this", 403)
+                subs.guard(c, u, method, path, data)
                 result = fn(c, u, data)
             self.send(200, result)  # reply only after commit
         except Err as e:
@@ -242,6 +261,41 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             traceback.print_exc()
             self.send(500, {"error": "Server error. See the server window for details."})
+
+    def admin_api(self, method, path, query):
+        ip = self.client_address[0]
+        if method == "GET" and path == "/api/admin/boot":
+            with db.tx() as c:
+                return {**admin.boot(c), "local": self.local()}
+        if method == "POST" and path in ("/api/admin/setup", "/api/admin/login"):
+            d = self.body()
+            if path.endswith("setup"):
+                if not self.local():
+                    raise Err("Create the admin account on the server computer", 403)
+                with db.tx(write=True) as c:
+                    return admin.setup(c, d)
+            count, until = FAILS.get("a" + ip, (0, 0))
+            if time.time() < until:
+                raise Err("Too many wrong attempts. Try again in 1 minute.", 429)
+            with db.tx(write=True) as c:
+                r = admin.login(c, d)
+            if r:
+                FAILS.pop("a" + ip, None)
+                return r
+            FAILS["a" + ip] = (0, time.time() + 60) if count + 1 >= 8 else (count + 1, 0)
+            raise Err("Wrong email or password", 401)
+        if method == "POST" and path == "/api/admin/logout":
+            with db.tx(write=True) as c:
+                c.execute("DELETE FROM admin_sessions WHERE token_hash=?", (th(self.token()),))
+            return {"ok": True}
+        route = (admin.GET if method == "GET" else admin.POST).get(path)
+        if not route:
+            raise Err("Page not found", 404)
+        data = query if method == "GET" else self.body()
+        with db.tx(write=method == "POST") as c:
+            a = admin.admin_for(c, self.token())
+            data["_token_hash"] = th(self.token())
+            return route(c, a, data)
 
     def do_GET(self):
         self.run("GET")
@@ -286,6 +340,10 @@ def main():
     ap.add_argument("--host", default="0.0.0.0")
     a = ap.parse_args()
     db.init()
+    if os.environ.get("POS_ADMIN_EMAIL") and os.environ.get("POS_ADMIN_PASSWORD"):
+        with db.tx(write=True) as c:
+            if not c.execute("SELECT 1 FROM admins").fetchone():
+                admin.create_admin(c, os.environ["POS_ADMIN_EMAIL"], "Admin", os.environ["POS_ADMIN_PASSWORD"])
     try:
         srv = Server((a.host, a.port), Handler)
     except OSError:

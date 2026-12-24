@@ -67,6 +67,29 @@ CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts TEXT NOT NULL, user_
 CREATE TABLE IF NOT EXISTS points(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
   ts TEXT NOT NULL, points INTEGER NOT NULL, ref TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_points ON points(customer_id);
+CREATE TABLE IF NOT EXISTS platform(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS admins(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
+  salt TEXT NOT NULL, pw_hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS admin_sessions(token_hash TEXT PRIMARY KEY, admin_id INTEGER NOT NULL REFERENCES admins(id),
+  expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS plans(code TEXT PRIMARY KEY, name TEXT NOT NULL, tagline TEXT NOT NULL DEFAULT '',
+  price INTEGER NOT NULL, period_days INTEGER NOT NULL, features TEXT NOT NULL, max_users INTEGER NOT NULL DEFAULT 0,
+  max_items INTEGER NOT NULL DEFAULT 0, max_counters INTEGER NOT NULL DEFAULT 0, popular INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS subscription(id INTEGER PRIMARY KEY CHECK(id=1), plan_code TEXT NOT NULL, status TEXT NOT NULL,
+  started TEXT NOT NULL, expires TEXT NOT NULL, paid_amount INTEGER NOT NULL DEFAULT 0, period_days INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS coupons(code TEXT PRIMARY KEY COLLATE NOCASE, percent REAL NOT NULL DEFAULT 0,
+  flat INTEGER NOT NULL DEFAULT 0, max_uses INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0,
+  valid_to TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS sub_orders(id INTEGER PRIMARY KEY, order_no TEXT NOT NULL UNIQUE, plan_code TEXT NOT NULL,
+  plan_name TEXT NOT NULL, ts TEXT NOT NULL, base_price INTEGER NOT NULL, credit INTEGER NOT NULL, discount INTEGER NOT NULL,
+  coupon TEXT NOT NULL DEFAULT '', amount INTEGER NOT NULL, period_days INTEGER NOT NULL, status TEXT NOT NULL,
+  utr TEXT UNIQUE, payer_note TEXT NOT NULL DEFAULT '', submitted TEXT, decided TEXT, decided_by TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '', invoice_no TEXT UNIQUE, user_id INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY, ts TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL,
+  body TEXT NOT NULL, ref INTEGER, is_read INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY, ts TEXT NOT NULL, admin TEXT NOT NULL, action TEXT NOT NULL,
+  detail TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_sales_ts ON sales(ts);
 CREATE INDEX IF NOT EXISTS ix_lines_sale ON sale_lines(sale_id);
 CREATE INDEX IF NOT EXISTS ix_cl ON cust_ledger(customer_id);
@@ -109,6 +132,7 @@ def init():
         "sales": ["points_earned INTEGER NOT NULL DEFAULT 0", "points_redeemed INTEGER NOT NULL DEFAULT 0",
                   "pay_ref TEXT NOT NULL DEFAULT ''"],
     }
+    new_columns["users"] = ["email TEXT NOT NULL DEFAULT ''"]
     for table, columns in new_columns.items():
         have = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
         for column in columns:
@@ -116,6 +140,8 @@ def init():
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
     for k, v in DEFAULT_SETTINGS.items():
         c.execute("INSERT OR IGNORE INTO settings VALUES(?,?)", (k, v))
+    from subs import seed
+    seed(c)
     from logic import new_barcode  # every item gets a barcode, including older ones
     for r in c.execute("SELECT id FROM items WHERE active=1 AND barcode IS NULL").fetchall():
         c.execute("UPDATE items SET barcode=? WHERE id=?", (new_barcode(c, r["id"]), r["id"]))

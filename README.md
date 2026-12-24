@@ -77,3 +77,14 @@ Data is in `data/pos.db`, with daily copies in `data/backups/`. Once a week use 
 `python -m unittest discover -s tests` (never touches real data).
 
 Third-party code in `static/vendor/`, both MIT: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase, [JsBarcode](https://github.com/lindell/JsBarcode) by Johan Lindell.
+
+## Subscriptions and admin console (new)
+
+* **Owner screen:** *Subscription* tab with plan cards, coupon code, a UPI QR with the exact amount, UTR entry, payment history and printable invoices. A banner shows trial / renewal / expiry status.
+* **Admin console:** open `http://<server>:8000/admin`. Create the admin account once, on the server computer, or start the server with `POS_ADMIN_EMAIL` and `POS_ADMIN_PASSWORD` set. The admin approves or rejects payments, edits plans and features, creates coupons, sets the UPI ID or uploads a QR image, grants / extends / suspends a plan, and changes the email and password of the shop owner and cashiers. Only the admin can change the owner's password.
+* **Feature gating** is enforced on the server (HTTP 402 with a clear message), including limits on users, items and counters. After expiry there is a grace period (default 7 days); after that billing stops but viewing, backup and the Subscription page keep working.
+* **Alerts:** the admin page beeps and shows a browser notification when a payment arrives. For a real phone push, put an [ntfy.sh](https://ntfy.sh) topic URL under *Payment setup*.
+* New installs start on a 14-day trial with every feature on. Prices, periods and features of the Starter / Business / Enterprise plans are all editable.
+* UPI payments cannot be verified by software. Always match the amount and UTR in your bank app before pressing Approve.
+* The app is installable on phones and tablets (PWA) and has a mobile bottom-tab layout and a tablet layout.
+* One install serves one shop. A hosted multi-shop service needs a cloud deployment.

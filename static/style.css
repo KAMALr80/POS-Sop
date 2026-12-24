@@ -94,3 +94,49 @@ td input.q{width:90px;text-align:right}
   body:has(#receipt:empty) main{display:block!important}
   body:has(#receipt:empty) main form{display:none}
 }
+
+/* subscription */
+.subbar{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 14px;font-size:14px;background:#e8f1ff;color:#0b3b7a}
+.subbar.warn{background:#fff3d6;color:var(--warn)}.subbar.bad{background:#fde7e5;color:var(--bad)}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600;background:#e6ecea;color:var(--ink)}
+.pill.active,.pill.approved{background:#d8f1e6;color:#0a5a3f}.pill.trial,.pill.submitted{background:#e8f1ff;color:#0b3b7a}
+.pill.grace{background:#fff3d6;color:var(--warn)}.pill.locked,.pill.rejected{background:#fde7e5;color:var(--bad)}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-bottom:12px}
+.plan{position:relative;display:flex;flex-direction:column}.plan.popular{border:2px solid var(--brand)}.plan.here{background:#f2faf6}
+.plan h3{margin:4px 0}.price{font-size:28px;font-weight:700;margin:8px 0}.price small{font-size:13px;font-weight:400;color:var(--mut)}
+.plan ul{list-style:none;padding:0;margin:0 0 12px;flex:1}.plan li{padding:3px 0 3px 22px;position:relative;font-size:14px}
+.plan li.yes:before{content:"✓";position:absolute;left:2px;color:var(--brand);font-weight:700}
+.plan li.no{color:#9aa7a1;text-decoration:line-through}.plan li.no:before{content:"–";position:absolute;left:4px}
+.ribbon{position:absolute;top:-11px;right:12px;background:var(--brand);color:#fff;font-size:12px;padding:2px 10px;border-radius:99px}
+.payg{display:grid;grid-template-columns:auto 1fr;gap:18px;align-items:start}
+.qrbox{text-align:center}.qrc,.qrimg{width:230px;max-width:100%;height:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
+.sum{width:100%;margin-bottom:8px}.sum td{padding:3px 0;border:0}.steps{padding-left:18px;color:var(--mut);font-size:13px}
+.inv{font-size:14px;max-width:420px;margin:auto;color:#000}
+@media print{.subbar{display:none!important}}
+
+/* ---------- tablet ---------- */
+@media (max-width:1024px){
+  main{padding:10px}
+  header{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:thin}
+  header button{white-space:nowrap}
+  button,input,select{min-height:42px}
+}
+/* ---------- mobile ---------- */
+@media (max-width:700px){
+  body{font-size:15px;padding-bottom:64px}
+  input,select{font-size:16px}              /* stops iOS zoom on focus */
+  header{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:20;padding:0;gap:0;justify-content:flex-start;box-shadow:0 -2px 8px #0003;
+    padding-bottom:env(safe-area-inset-bottom)}
+  header b,header .sp,header>span{display:none}
+  header button{flex:0 0 auto;min-width:76px;padding:10px 6px;font-size:12px;border-radius:0;border-right:1px solid #ffffff22}
+  .subbar{flex-direction:column;align-items:stretch;text-align:left}
+  .payg{grid-template-columns:1fr}
+  .row>.grow{min-width:100%}
+  .form{grid-template-columns:1fr!important}
+  #modal{padding:0}
+  #modal>div{width:100%!important;max-width:none!important;min-height:100vh;border-radius:0!important}
+  .card{padding:10px}
+  th,td{padding:6px 5px}
+  button.big{padding:14px}
+}
+@media (max-width:700px) and (orientation:landscape){body{padding-bottom:54px}}

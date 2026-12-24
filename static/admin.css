@@ -1,0 +1,13 @@
+body.adm header{background:#1f2a44}
+body.adm header button.on{color:#1f2a44}
+body.adm button.pri{background:#2f4b8f;border-color:#2f4b8f}
+.badge{background:#d93025;color:#fff;border-radius:99px;font-size:11px;padding:1px 6px;margin-left:4px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px}.kpi b{display:block;font-size:22px}.kpi span{color:var(--mut);font-size:13px}
+.alert{border:2px solid #d93025;background:#fff6f5}
+.chk{flex-direction:row;align-items:center;gap:6px;color:var(--ink)}.chk input{min-height:0}
+.feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:2px 12px;margin:8px 0}
+.qrpre{max-width:200px;border:1px solid var(--line);border-radius:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:850px){.two{grid-template-columns:1fr}}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
