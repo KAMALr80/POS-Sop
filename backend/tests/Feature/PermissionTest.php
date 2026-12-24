@@ -46,11 +46,25 @@ class PermissionTest extends TestCase
     public function test_every_private_route_needs_a_login(): void
     {
         foreach ($this->apiRoutes() as [$method, $uri, $middleware]) {
-            if (in_array('pos', $middleware, true)) {
+            if (in_array('pos', $middleware, true) || in_array('admin', $middleware, true)) {
                 $this->api($method, $uri, $method === 'GET' ? null : [], 'not-a-token', 401);
             }
         }
         $this->get_('boot', null);
+    }
+
+    public function test_admin_routes_refuse_every_shop_login(): void
+    {
+        $T = $this->owner();
+        $n = 0;
+        foreach ($this->apiRoutes() as [$method, $uri, $middleware]) {
+            if (str_starts_with($uri, 'admin/') && ! in_array($uri, ['admin/boot', 'admin/setup', 'admin/login'], true)) {
+                $this->assertContains('admin', $middleware, $uri);
+                $this->api($method, $uri, $method === 'GET' ? null : [], $T, 401);
+                $n++;
+            }
+        }
+        $this->assertGreaterThanOrEqual(20, $n);
     }
 
     public function test_disabled_user_and_new_pin_end_the_session(): void

@@ -85,7 +85,14 @@ final class SaleService
 
     private static function insert(User $user, Input $d, string $rid, string $digest, array $n): int
     {
-        $st = Core::settings();
+        $st = Core::shopSettings();
+        SubscriptionService::needCounter($d->text('counter', limit: 20) ?: 'Counter 1');
+        if ($n['credit']) {
+            SubscriptionService::needFeature('credit');
+        }
+        if ($n['redeem_points']) {
+            SubscriptionService::needFeature('loyalty');
+        }
         if (! $n['lines']) {
             throw new PosError('The bill is empty');
         }

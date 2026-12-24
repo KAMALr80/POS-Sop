@@ -69,8 +69,8 @@ final class AdminService
 
     public static function users(): array
     {
-        return DB::table('users')->orderBy('id')->get(['id', 'name', 'role', 'active'])
-            ->map(fn ($u) => ['id' => (int) $u->id, 'name' => $u->name, 'role' => $u->role, 'active' => (bool) $u->active])->all();
+        return DB::table('users')->orderBy('id')->get(['id', 'name', 'email', 'role', 'active'])
+            ->map(fn ($u) => ['id' => (int) $u->id, 'name' => $u->name, 'email' => $u->email ?? '', 'role' => $u->role, 'active' => (bool) $u->active])->all();
     }
 
     public static function saveUser(User $me, array $data, int $id = 0): array
@@ -80,7 +80,11 @@ final class AdminService
         $active = ! in_array($d->raw('active', true), [0, false, '0'], true);
         if (! $id) {
             $name = $d->text('name', 'Name', true, 30);
-            if (DB::table('users')->where('name', $name)->exists()) {
+            if ($role === 'owner') {
+                self::ownersByProvider();
+            }
+            SubscriptionService::needRoom('users');
+            if (DB::table('users')->where('name', $name)->orWhere('email', $name)->exists()) {
                 throw new PosError('A user with this name already exists');
             }
             User::create(['name' => $name, 'role' => $role, 'pin_hash' => Hash::make(self::checkPin($d->raw('pin'))), 'active' => true]);
@@ -92,6 +96,12 @@ final class AdminService
             throw new PosError('You cannot disable or demote yourself');
         }
         $u = User::query()->lockForUpdate()->find($id) ?? throw PosError::notFound();
+        if (($u->isOwner() || $role === 'owner') && ($d->has('pin') || $role !== $u->role || $active !== $u->active)) {
+            self::ownersByProvider();
+        }
+        if ($active && ! $u->active) {
+            SubscriptionService::needRoom('users');
+        }
         $u->role = $role;
         $u->active = $active;
         if ($d->has('pin')) {
@@ -104,6 +114,14 @@ final class AdminService
         }
 
         return ['ok' => true];
+    }
+
+    /** Once the provider's admin account exists, owner logins are changed only in the admin console. */
+    private static function ownersByProvider(): void
+    {
+        if (DB::table('admins')->exists()) {
+            throw PosError::forbidden('Owner logins are changed by your POS provider (admin console)');
+        }
     }
 
     /** Create the owner on a fresh install. */
@@ -123,6 +141,9 @@ final class AdminService
             unset($shop['shop_name']);
         }
         self::saveSettings($user, $shop);
+        if (! DB::table('subscription_orders')->exists() && SubscriptionService::state()['trial']) {
+            SubscriptionService::startTrial(); // the free days count from the first use, not from the installation
+        }
 
         return $user;
     }

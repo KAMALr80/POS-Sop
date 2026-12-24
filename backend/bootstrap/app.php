@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Middleware\EnsureActiveUser;
+use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\EnsureOwner;
+use App\Http\Middleware\EnsurePlan;
 use App\Support\PosError;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\QueryException;
@@ -26,6 +28,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: $proxies === '*' ? '*' : array_map('trim', explode(',', $proxies)));
         $middleware->alias([
             'owner' => EnsureOwner::class,
+            'admin' => EnsureAdmin::class,
+            'plan' => EnsurePlan::class,
         ]);
         $middleware->group('pos', [
             'auth:sanctum',

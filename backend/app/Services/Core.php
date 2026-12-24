@@ -24,6 +24,17 @@ final class Core
         return array_merge(self::DEFAULT_SETTINGS, $rows);
     }
 
+    /** Settings as the plan allows: without the loyalty feature no points are given or taken. @return array<string,string> */
+    public static function shopSettings(): array
+    {
+        $st = self::settings();
+        if (! SubscriptionService::has('loyalty')) {
+            $st['loyalty_per100'] = '0';
+        }
+
+        return $st;
+    }
+
     /** Insert missing default settings. */
     public static function ensureSettings(): void
     {

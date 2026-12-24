@@ -28,4 +28,10 @@ abstract class Controller
 
         return is_array($data) ? $data : [];
     }
+
+    /** Is the browser on the server computer itself? */
+    protected function local(Request $request): bool
+    {
+        return in_array(preg_replace('/^::ffff:/i', '', (string) $request->ip()), ['127.0.0.1', '::1'], true);
+    }
 }

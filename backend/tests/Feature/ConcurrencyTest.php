@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Services\Core;
 use App\Services\ItemService;
+use App\Services\SubscriptionService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -48,6 +49,7 @@ class ConcurrencyTest extends TestCase
             }
         }
         DB::statement('SET FOREIGN_KEY_CHECKS=1');
+        SubscriptionService::ensureDefaults(); // the migration made these rows
     }
 
     /** Start $workers processes at once; return what each printed. */

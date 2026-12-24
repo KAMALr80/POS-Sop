@@ -86,7 +86,7 @@ class ShopController extends Controller
 
     public function settings(): JsonResponse
     {
-        return response()->json(Core::settings());
+        return response()->json(Core::shopSettings());
     }
 
     public function saveSettings(Request $request): JsonResponse

@@ -14,12 +14,6 @@ use Illuminate\Support\Facades\RateLimiter;
 
 class AuthController extends Controller
 {
-    /** Is the browser on the server computer itself? */
-    private function local(Request $request): bool
-    {
-        return in_array(preg_replace('/^::ffff:/i', '', (string) $request->ip()), ['127.0.0.1', '::1'], true);
-    }
-
     public function boot(Request $request): JsonResponse
     {
         $setup = ! DB::table('users')->exists();
@@ -60,7 +54,8 @@ class AuthController extends Controller
         }
         $data = $this->body($request);
         $name = trim((string) ($data['name'] ?? ''));
-        $user = $name === '' ? null : User::query()->where('name', $name)->where('active', true)->first();
+        $user = $name === '' ? null : User::query()->where('active', true)
+            ->where(fn ($q) => $q->where('name', $name)->orWhere('email', $name))->first();
         if ($user && $user->checkPin((string) ($data['pin'] ?? ''))) {
             RateLimiter::clear($key);
 

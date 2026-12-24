@@ -12,6 +12,9 @@ final class BackupService
 {
     private const SKIP_DATA = ['personal_access_tokens', 'cache', 'cache_locks', 'sessions'];
 
+    /** The provider's own tables: never in a file the shop can download, and a restore leaves them as they are. */
+    private const PLATFORM = ['admins', 'admin_logs', 'admin_notifications', 'platform_settings', 'plans', 'subscriptions', 'coupons', 'subscription_orders'];
+
     public static function dir(): string
     {
         $dir = config('pos.backup_dir') ?: storage_path('app/backups');
@@ -22,7 +25,7 @@ final class BackupService
         return $dir;
     }
 
-    public static function create(string $tag = 'auto'): string
+    public static function create(string $tag = 'auto', bool $platform = false): string
     {
         $path = self::dir().DIRECTORY_SEPARATOR.'pos-'.now()->format('Ymd-His').'-'.preg_replace('/\W/', '', $tag).'.sql';
         $tmp = $path.'.part';
@@ -31,6 +34,9 @@ final class BackupService
         fwrite($f, '-- Kirana POS backup '.now()->toDateTimeString()."\n");
         fwrite($f, "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n");
         $tables = array_map(fn ($r) => array_values((array) $r)[0], DB::select("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'"));
+        if (! $platform) {
+            $tables = array_values(array_diff($tables, self::PLATFORM));
+        }
         // one consistent snapshot of every table
         DB::transaction(function () use ($tables, $f, $pdo) {
             foreach ($tables as $table) {

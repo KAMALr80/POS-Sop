@@ -36,8 +36,11 @@ final class ItemService
 
     public static function list(User $user): array
     {
+        $offers = SubscriptionService::has('loyalty');
+
         return DB::table('items')->where('active', true)->orderBy('name')->get()
-            ->map(fn ($r) => self::present($r, $user))->all();
+            ->map(fn ($r) => ($offers ? [] : ['offer_price' => 0, 'offer_from' => null, 'offer_to' => null, 'bulk_qty' => 0, 'bulk_price' => 0])
+                + self::present($r, $user))->all();
     }
 
     /** In-store EAN-13. Numbers starting with 2 are reserved for shops' own use. */
@@ -91,6 +94,15 @@ final class ItemService
         if ($offerFrom && $offerTo && $offerFrom > $offerTo) {
             throw new PosError('Offer start date is after its end date');
         }
+        if (! SubscriptionService::has('loyalty')) {
+            // keep what was set on a bigger plan (it comes back after an upgrade), but nothing new
+            $kept = $iid ? DB::table('items')->where('id', $iid)->first() : null;
+            if (($offer && $offer !== (int) ($kept->offer_price ?? 0)) || ($bulk && $bulk !== (int) ($kept->bulk_price ?? 0))) {
+                SubscriptionService::needFeature('loyalty');
+            }
+            [$offer, $offerFrom, $offerTo] = [(int) ($kept->offer_price ?? 0), $kept->offer_from ?? null, $kept->offer_to ?? null];
+            [$bulk, $bulkQty] = [(int) ($kept->bulk_price ?? 0), (int) ($kept->bulk_qty ?? 0)];
+        }
         $vals = [
             'name' => $name, 'barcode' => $barcode, 'unit' => $unit, 'hsn' => $hsn, 'gst_rate' => $rateBp / 100,
             'mrp' => $mrp, 'price' => $price, 'min_stock' => $d->milli('min_stock', 'Min stock'),
@@ -110,6 +122,7 @@ final class ItemService
                 }
                 DB::table('items')->where('id', $iid)->update($vals);
             } else {
+                SubscriptionService::needRoom('items');
                 $vals['cost'] = $d->paise('cost', 'Cost');
                 $opening = $d->milli('opening_stock', 'Opening stock');
                 $iid = DB::table('items')->insertGetId($vals);

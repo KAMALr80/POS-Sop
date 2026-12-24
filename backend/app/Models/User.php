@@ -9,6 +9,7 @@ use Laravel\Sanctum\HasApiTokens;
 /**
  * @property int $id
  * @property string $name
+ * @property ?string $email set by the provider; works in place of the name when logging in
  * @property string $role owner | cashier
  * @property string $pin_hash
  * @property bool $active
@@ -17,7 +18,7 @@ class User extends Authenticatable
 {
     use HasApiTokens;
 
-    protected $fillable = ['name', 'role', 'pin_hash', 'active'];
+    protected $fillable = ['name', 'email', 'role', 'pin_hash', 'active'];
 
     protected $hidden = ['pin_hash'];
 
