@@ -1,4 +1,4 @@
-# Kirana POS v2 — API (Laravel 13, MySQL 8 or MariaDB 10.11+)
+# Kirana POS v2 — API (Laravel 13, MySQL 8 or MariaDB 10.3+ (XAMPP))
 
 REST API behind the Next.js app in `../frontend`. See the root `README-v2.md` for running the whole system.
 
@@ -41,7 +41,7 @@ php artisan schedule:work              # keeps the twice-daily automatic backup 
 ```
 
 ## Tests
-Needs a MySQL 8 or MariaDB 10.11+ database `pos_test` reachable with the `.env` credentials.
+Needs a MySQL 8 or MariaDB 10.3+ (XAMPP) database `pos_test` reachable with the `.env` credentials.
 ```
 php artisan test
 ```

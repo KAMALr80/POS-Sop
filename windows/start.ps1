@@ -1,4 +1,4 @@
-# Kirana POS version 2: start the API, the backup scheduler and the web app (Windows, no Docker).
+# Kirana POS: start MySQL (XAMPP), the API, the backup scheduler and the web app.
 #
 #   Double-click windows\start.bat
 #
@@ -10,40 +10,14 @@ param(
     [switch]$NoBrowser
 )
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $PSScriptRoot
-$backend = Join-Path $root "backend"
-$frontend = Join-Path $root "frontend"
+. (Join-Path $PSScriptRoot "common.ps1")
+StartLog "start"
 $logs = Join-Path $backend "storage\logs"
 $Host.UI.RawUI.WindowTitle = "Kirana POS"
 
-function Fail([string]$text) {
-    Write-Host ""; Write-Host "ERROR: $text" -ForegroundColor Red
-    exit 1
-}
-function Listening([int]$port) {
-    return [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)
-}
-function UpOk {
-    # /up is Laravel's health page; version 1 of the POS has none
-    try { return (Invoke-WebRequest -Uri "http://127.0.0.1:$ApiPort/up" -UseBasicParsing -TimeoutSec 15).StatusCode -eq 200 } catch { return $false }
-}
-function UpOkOurs {
-    # this POS answers its own boot address even when MySQL is down (with a 500); other programs give 404
-    try { Invoke-WebRequest -Uri "http://127.0.0.1:$ApiPort/api/boot" -UseBasicParsing -TimeoutSec 15 | Out-Null; return $true }
-    catch { return ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 500) }
-}
 function ApiAnswers {
-    # /api/boot also needs MySQL
-    if (-not (UpOk)) { return $false }
-    try { return $null -ne (Invoke-RestMethod -Uri "http://127.0.0.1:$ApiPort/api/boot" -TimeoutSec 20).PSObject.Properties["setup"] } catch { return $false }
-}
-function WaitFor([scriptblock]$test, [int]$seconds) {
-    $until = (Get-Date).AddSeconds($seconds)
-    while ((Get-Date) -lt $until) {
-        if (& $test) { return $true }
-        Start-Sleep -Milliseconds 500
-    }
-    return $false
+    # our own API, not another installation or another Laravel project; it also needs MySQL to answer
+    try { return (Invoke-RestMethod -Uri "http://127.0.0.1:$ApiPort/api/boot" -TimeoutSec 20).instance -eq $instance } catch { return $false }
 }
 function StartApi {
     Start-Process -FilePath "php" -WorkingDirectory $backend -NoNewWindow -PassThru `
@@ -62,36 +36,44 @@ function StopTree($p) {
 }
 
 if (-not (Test-Path (Join-Path $backend ".env")) -or -not (Test-Path (Join-Path $frontend ".next\BUILD_ID"))) {
-    Fail "Version 2 is not installed yet. Run windows\install.bat first."
+    Fail "The POS is not installed yet. Double-click windows\run.bat."
 }
-foreach ($cmd in @("php", "node")) {
-    if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { Fail "'$cmd' was not found on PATH." }
-}
-if (Listening $WebPort) { Fail "Port $WebPort is already in use. Is the POS already running in another window?" }
+$tools = UseTools
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Fail "Node.js was not found. Install the LTS version from https://nodejs.org/" }
 
+$dbPort = [int](EnvValue "DB_PORT")
+if (@("127.0.0.1", "localhost") -contains (EnvValue "DB_HOST") -and -not (StartXamppMySql $tools.Xampp $dbPort)) {
+    Fail "MySQL does not answer on port $dbPort. Start MySQL in the XAMPP Control Panel, then start the POS again."
+}
+if (Listening $WebPort) {
+    Write-Host "Port $WebPort is used by $(PortOwner $WebPort)"
+    $free = 3100..3120 | Where-Object { -not (Listening $_) } | Select-Object -First 1
+    if ($PSBoundParameters.ContainsKey("WebPort") -or -not $free) { Fail "Port $WebPort is already in use. Is the POS already running in another window?" }
+    Write-Host "The POS uses port $free instead."
+    $WebPort = $free
+}
 $env:PORT = "$WebPort"
 $env:NODE_ENV = "production"
 $env:NEXT_TELEMETRY_DISABLED = "1"
 Remove-Item Env:HOST -ErrorAction SilentlyContinue   # listen on every network card, for the other counters
 
+$sha = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes((EnvValue "APP_KEY")))
+$instance = (-join ($sha | ForEach-Object { $_.ToString("x2") })).Substring(0, 12)
+
 # another program (version 1, another Laravel project) has the API port: use the next free one
-if (-not $PSBoundParameters.ContainsKey("ApiPort") -and (Listening $ApiPort) -and -not (ApiAnswers) -and -not (UpOkOurs)) {
+$running = (Listening $ApiPort) -and (ApiAnswers)
+if ((Listening $ApiPort) -and -not $running) {
     $free = 8010..8030 | Where-Object { -not (Listening $_) } | Select-Object -First 1
-    if ($free) {
-        Write-Host "Port $ApiPort is used by another program; the API uses port $free instead."
-        $ApiPort = $free
-    }
+    if ($PSBoundParameters.ContainsKey("ApiPort") -or -not $free) { Fail "Port $ApiPort is used by $(PortOwner $ApiPort)" }
+    Write-Host "Port $ApiPort is used by another program; the API uses port $free instead."
+    $ApiPort = $free
 }
 $env:API_URL = "http://127.0.0.1:$ApiPort"
 
 $api = $null; $scheduler = $null; $web = $null
 try {
-    if (ApiAnswers) {
+    if ($running) {
         Write-Host "Using the API that is already running on port $ApiPort (Apache)."
-    } elseif (UpOk) {
-        Fail "The API on port $ApiPort answers but cannot read the database. Is MySQL running? See backend\storage\logs."
-    } elseif (Listening $ApiPort) {
-        Fail "Port $ApiPort is used by another program (version 1 of the POS also uses 8000). Stop it, or start with: windows\start.bat -ApiPort 8010"
     } else {
         Write-Host "Starting the API on port $ApiPort ..."
         $api = StartApi

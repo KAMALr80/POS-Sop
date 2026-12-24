@@ -6,7 +6,8 @@ data/
 __pycache__/
 *.pyc
 *.zip
-# version 2 with docker-compose: secrets, backups and the import folder stay on the shop computer
+# secrets, backups and logs stay on the shop computer
 .env
 backups/
-import/
+windows/logs/
+windows/php-extra/

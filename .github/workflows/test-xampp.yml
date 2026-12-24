@@ -1,0 +1,57 @@
+name: install on Windows with XAMPP
+on:
+  push:
+    paths: ["windows/**", ".github/workflows/test-xampp.yml", "backend/database/**", "backend/composer.lock", "frontend/package-lock.json"]
+  workflow_dispatch:
+jobs:
+  xampp:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: shivammathur/setup-php@v2   # XAMPP 8.1's own PHP is too old, as on many real computers
+        with:
+          php-version: "8.3"
+          tools: composer
+      - name: Install XAMPP
+        shell: powershell
+        run: |
+          choco install xampp-81 -y --no-progress --ignore-checksums
+          if (-not (Test-Path C:\xampp\mysql\bin\mysqld.exe)) { exit 1 }
+          & C:\xampp\mysql\bin\mysqld.exe --version
+          Get-Service MySQL* | Stop-Service -Force -ErrorAction SilentlyContinue
+      - name: Install the POS
+        shell: powershell
+        run: |
+          & powershell -NoProfile -ExecutionPolicy Bypass -File windows\install.ps1 -Demo
+          exit $LASTEXITCODE
+      - name: Start it while other programs hold ports 3000 and 8000, and log in
+        shell: powershell
+        run: |
+          $busy = 3000, 8000 | ForEach-Object { $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, $_); $l.Start(); $l }
+          $p = Start-Process powershell -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File windows\run.ps1 -NoBrowser"
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
+            Start-Sleep 3
+            try { $ok = (Invoke-WebRequest http://localhost:3100/login -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200 } catch { }
+          }
+          Get-Content windows\logs\start.log
+          if (-not $ok) { exit 1 }
+          Invoke-RestMethod http://localhost:3100/api/boot | ConvertTo-Json
+          $s = Invoke-RestMethod http://localhost:3100/api/login -Method Post -ContentType application/json -Body '{"name":"Owner","pin":"1234"}'
+          $h = @{ Authorization = "Bearer $($s.token)" }
+          (Invoke-RestMethod http://localhost:3100/api/subscription -Headers $h).phase
+          (Invoke-RestMethod "http://localhost:3100/api/dashboard?days=30" -Headers $h) | Out-Null
+          (Invoke-RestMethod http://localhost:3100/api/admin/boot) | ConvertTo-Json
+          $busy | ForEach-Object { $_.Stop() }
+      - name: Update keeps the data
+        shell: powershell
+        run: |
+          & powershell -NoProfile -ExecutionPolicy Bypass -File windows\install.ps1
+          exit $LASTEXITCODE
+      - if: always()
+        shell: powershell
+        run: Get-Content windows\logs\*.log -ErrorAction SilentlyContinue | Select-Object -Last 80

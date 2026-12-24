@@ -22,12 +22,14 @@ class AuthController extends Controller
             'setup' => $setup,
             'local' => $this->local($request),
             'shop' => Core::settings()['shop_name'],
+            // tells two installations on one computer apart (windows\start.ps1); says nothing about the key itself
+            'instance' => substr(hash('sha256', (string) config('app.key')), 0, 12),
         ]);
     }
 
     /**
      * First-time setup. Allowed from the server computer, or from any device with the setup code
-     * that `php artisan pos:setup-code` prints (needed with Docker, where every browser looks remote).
+     * that `php artisan pos:setup-code` prints (for setting up from a tablet or another computer).
      */
     public function setup(Request $request): JsonResponse
     {

@@ -45,14 +45,3 @@ jobs:
           npm run build
           npx tsc --noEmit
           npm run lint
-  windows-scripts:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - shell: powershell
-        run: |
-          foreach ($f in "windows/install.ps1", "windows/start.ps1") {
-            $errors = $null
-            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errors)
-            if ($errors) { $errors; exit 1 }
-          }

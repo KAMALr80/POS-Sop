@@ -1,6 +1,6 @@
 /**
  * Same-origin proxy to the Laravel API, so the shop opens one address (this server) on every
- * counter. API_URL is read at request time, so a Docker image works on any network.
+ * counter. API_URL is read at request time.
  */
 import type { NextRequest } from "next/server";
 
