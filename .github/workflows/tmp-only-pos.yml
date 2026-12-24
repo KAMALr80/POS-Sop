@@ -9,14 +9,21 @@ jobs:
       - uses: actions/checkout@v4
       - shell: powershell
         run: |
-          Set-Content srv.js "require('http').createServer((q,r)=>r.end('x')).listen(+process.argv[2])"
-          Set-Content start.ps1 'while(1){ $p = Start-Process node -ArgumentList "srv.js 3000" -PassThru -NoNewWindow; $p.WaitForExit(); Start-Sleep 2 }'
-          Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File start.ps1"
-          Start-Process node -ArgumentList "srv.js 3100"
-          Start-Process node -ArgumentList "srv.js 12345"
-          Start-Sleep 6
-          3000,3100,12345 | % { "$_ before: " + [bool](Get-NetTCPConnection -LocalPort $_ -State Listen -EA SilentlyContinue) }
-          & powershell -NoProfile -ExecutionPolicy Bypass -File windows\only-pos.ps1
-          3000,3100,12345 | % { "$_ after: " + [bool](Get-NetTCPConnection -LocalPort $_ -State Listen -EA SilentlyContinue) }
-          if (Get-NetTCPConnection -LocalPort 3000,3100 -State Listen -EA SilentlyContinue) { exit 1 }
+          choco install nssm -y --no-progress | Select-Object -Last 2
+          $node = (Get-Command node).Source
+          Set-Content C:\srv.js "require('http').createServer((q,r)=>r.end('x')).listen(+process.argv[2])"
+          Set-Content C:\start.ps1 "while(1){ `$p = Start-Process '$node' -ArgumentList 'C:\srv.js 3000' -PassThru -NoNewWindow; `$p.WaitForExit(); Start-Sleep 2 }"
+          function State($t) { "$t 3000: " + [bool](Get-NetTCPConnection -LocalPort 3000 -State Listen -EA SilentlyContinue) }
+          "=== as a service"
+          & nssm install OldPos powershell "-NoProfile -ExecutionPolicy Bypass -File C:\start.ps1"
+          & nssm start OldPos; Start-Sleep 8; State before
+          & powershell -NoProfile -ExecutionPolicy Bypass -File windows\stop-old-pos.ps1 -Elevated
+          State after; if (Get-NetTCPConnection -LocalPort 3000 -State Listen -EA SilentlyContinue) { exit 1 }
+          "=== as a scheduled task"
+          $a = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File C:\start.ps1"
+          $s = New-ScheduledTaskSettingsSet -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)
+          Register-ScheduledTask OldPosTask -Action $a -Settings $s -User SYSTEM -RunLevel Highest | Out-Null
+          Start-ScheduledTask OldPosTask; Start-Sleep 8; State before
+          & powershell -NoProfile -ExecutionPolicy Bypass -File windows\stop-old-pos.ps1 -Elevated
+          State after; if (Get-NetTCPConnection -LocalPort 3000 -State Listen -EA SilentlyContinue) { exit 1 }
           exit 0
