@@ -11,39 +11,43 @@ export class ApiError extends Error {
   }
 }
 
-const TOKEN_KEY = "pos_session";
-type Listener = (s: Session | null) => void;
-const listeners = new Set<Listener>();
+/** A login kept in localStorage; every screen that reads it follows changes. */
+export function sessionStore<S extends { token: string }>(key: string) {
+  const listeners = new Set<(s: S | null) => void>();
+  return {
+    key,
+    get(): S | null {
+      if (typeof window === "undefined") return null;
+      try {
+        return JSON.parse(localStorage.getItem(key) ?? "null") as S | null;
+      } catch {
+        return null;
+      }
+    },
+    set(s: S | null) {
+      try {
+        if (s) localStorage.setItem(key, JSON.stringify(s));
+        else localStorage.removeItem(key);
+      } catch {
+        /* private mode: keep going in memory */
+      }
+      listeners.forEach((l) => l(s));
+    },
+    subscribe(l: (s: S | null) => void) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+}
+type Store = ReturnType<typeof sessionStore<{ token: string }>>;
 
-export const session = {
-  get(): Session | null {
-    if (typeof window === "undefined") return null;
-    try {
-      return JSON.parse(localStorage.getItem(TOKEN_KEY) ?? "null") as Session | null;
-    } catch {
-      return null;
-    }
-  },
-  set(s: Session | null) {
-    try {
-      if (s) localStorage.setItem(TOKEN_KEY, JSON.stringify(s));
-      else localStorage.removeItem(TOKEN_KEY);
-    } catch {
-      /* private mode: keep going in memory */
-    }
-    listeners.forEach((l) => l(s));
-  },
-  subscribe(l: Listener) {
-    listeners.add(l);
-    return () => listeners.delete(l);
-  },
-};
+export const session = sessionStore<Session>("pos_session");
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 
-/** Call /api/<path>. Throws ApiError with the server's message. A 401 ends the session. */
-export async function api<T>(path: string, method: Method = "GET", body?: unknown): Promise<T> {
-  const s = session.get();
+/** Call /api/<path>. Throws ApiError with the server's message. A 401 ends that session. */
+export async function request<T>(store: Pick<Store, "get" | "set">, path: string, method: Method = "GET", body?: unknown): Promise<T> {
+  const s = store.get();
   let res: Response;
   try {
     res = await fetch(`/api/${path.replace(/^\//, "")}`, {
@@ -60,11 +64,12 @@ export async function api<T>(path: string, method: Method = "GET", body?: unknow
     throw new ApiError("Cannot reach the server. Check the WiFi and the server computer.", 0);
   }
   const data = (await res.json().catch(() => ({}))) as { error?: string };
-  if (res.status === 401 && s && !path.startsWith("login")) session.set(null);
+  if (res.status === 401 && s && !/^(admin\/)?login/.test(path)) store.set(null);
   if (!res.ok) throw new ApiError(data.error ?? `Error ${res.status}`, res.status);
   return data as T;
 }
 
+export const api = <T>(path: string, method: Method = "GET", body?: unknown) => request<T>(session as Pick<Store, "get" | "set">, path, method, body);
 export const get = <T>(path: string) => api<T>(path);
 export const post = <T>(path: string, body: unknown = {}) => api<T>(path, "POST", body);
 export const put = <T>(path: string, body: unknown = {}) => api<T>(path, "PUT", body);

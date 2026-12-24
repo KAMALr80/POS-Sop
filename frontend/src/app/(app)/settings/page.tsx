@@ -23,6 +23,7 @@ import { useIsClient } from "@/lib/client";
 import { counterName, setCounterName } from "@/lib/counter";
 import { today } from "@/lib/money";
 import { useSettings } from "@/lib/queries";
+import { useFeature, useSubscription } from "@/lib/subscription";
 import type { Settings, StaffUser } from "@/lib/types";
 
 export default function SettingsPage() {
@@ -119,6 +120,8 @@ const FIELDS: { key: keyof Settings; label: string; hint?: string; span?: boolea
 function ShopCard() {
   const qc = useQueryClient();
   const settings = useSettings();
+  const loyalty = useFeature("loyalty");
+  const fields = loyalty ? FIELDS : FIELDS.filter((f) => f.key !== "loyalty_per100" && f.key !== "point_value");
   const [draft, setDraft] = useState<Partial<Settings>>({});
   const v = (k: keyof Settings) => (draft[k] ?? settings.data?.[k] ?? "") as string;
   const changed = Object.keys(draft).length > 0;
@@ -156,7 +159,7 @@ function ShopCard() {
               save.mutate();
             }}
           >
-            {FIELDS.map((f) =>
+            {fields.map((f) =>
               f.options ? (
                 <FormField key={f.key} label={f.label} hint={f.hint} className={f.span ? "sm:col-span-2" : undefined}>
                   {(id) => (
@@ -229,6 +232,7 @@ function StaffCard() {
               <TableRow key={u.id}>
                 <TableCell className="pl-6 font-medium">
                   {u.name} {u.id === user?.id && <span className="text-muted-foreground text-xs font-normal">(you)</span>}
+                  {u.email && <span className="text-muted-foreground block text-xs font-normal">{u.email}</span>}
                 </TableCell>
                 <TableCell className="capitalize">{u.role}</TableCell>
                 <TableCell>{u.active ? <Badge variant="secondary">Active</Badge> : <Badge variant="destructive">Disabled</Badge>}</TableCell>
@@ -272,6 +276,9 @@ function UserDialog({ user, self, onClose }: { user: StaffUser | null | "new"; s
     onError: (e) => setError(errorText(e)),
   });
   const me = u?.id === self;
+  // with a provider admin, owner logins are changed only in the admin console (the server checks it)
+  const managed = !!useSubscription().data?.admin_managed;
+  const locked = managed && u?.role === "owner";
   return (
     <Dialog open={!!user} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">
@@ -289,7 +296,13 @@ function UserDialog({ user, self, onClose }: { user: StaffUser | null | "new"; s
           }}
         >
           {isNew && <TextField label="Name" value={f.name} onChange={(name) => setF((x) => ({ ...x, name }))} required maxLength={30} autoFocus />}
+          {locked && (
+            <Alert>
+              <AlertDescription>The email and password of an owner are changed by your POS provider.</AlertDescription>
+            </Alert>
+          )}
           <TextField
+            disabled={locked}
             label={isNew ? "PIN or password" : "New PIN"}
             type="password"
             value={f.pin}
@@ -301,13 +314,13 @@ function UserDialog({ user, self, onClose }: { user: StaffUser | null | "new"; s
           />
           <FormField label="Role">
             {(id) => (
-              <Select value={f.role} onValueChange={(role) => setF((x) => ({ ...x, role }))} disabled={me}>
+              <Select value={f.role} onValueChange={(role) => setF((x) => ({ ...x, role }))} disabled={me || locked}>
                 <SelectTrigger id={id} className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="cashier">Cashier</SelectItem>
-                  <SelectItem value="owner">Owner</SelectItem>
+                  {(!managed || locked) && <SelectItem value="owner">Owner</SelectItem>}
                 </SelectContent>
               </Select>
             )}
@@ -318,7 +331,7 @@ function UserDialog({ user, self, onClose }: { user: StaffUser | null | "new"; s
                 Can log in
                 {me && <span className="text-muted-foreground block text-xs">You cannot disable yourself.</span>}
               </span>
-              <Switch checked={f.active} disabled={me} onCheckedChange={(active) => setF((x) => ({ ...x, active }))} />
+              <Switch checked={f.active} disabled={me || locked} onCheckedChange={(active) => setF((x) => ({ ...x, active }))} />
             </Label>
           )}
           {error && (
@@ -331,7 +344,7 @@ function UserDialog({ user, self, onClose }: { user: StaffUser | null | "new"; s
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="user-form" disabled={save.isPending}>
+          <Button type="submit" form="user-form" disabled={save.isPending || locked}>
             {save.isPending && <Loader2 className="animate-spin" />} Save
           </Button>
         </DialogFooter>

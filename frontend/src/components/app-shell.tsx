@@ -20,18 +20,21 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MobileTabBar, MobileTopBar } from "@/components/mobile-nav";
+import { PlanBanner, PlanLocked } from "@/components/plan-gate";
 import { BUILT, NAV, type NavItem } from "@/components/nav";
 import { EmptyState } from "@/components/states";
 import { get } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useIsClient, useMediaQuery } from "@/lib/client";
 import { counterName } from "@/lib/counter";
+import { useSubscription } from "@/lib/subscription";
 import type { Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function NavLinks({ collapsed }: { collapsed: boolean }) {
   const pathname = usePathname();
   const { isOwner } = useAuth();
+  const plan = useSubscription().data;
   const visible = (i: NavItem) => (!i.owner || isOwner) && BUILT.has(i.href);
   return (
     <nav className="flex flex-col gap-5 px-3 py-4" aria-label="Main">
@@ -48,11 +51,12 @@ function NavLinks({ collapsed }: { collapsed: boolean }) {
             {items.map((item) => {
               const active = !item.external && (pathname === item.href || pathname.startsWith(item.href + "/"));
               const Icon = item.icon;
+              const locked = !!item.feature && !!plan && !plan.features.includes(item.feature);
               const link = (
                 <Link
                   key={item.href}
-                  href={item.href}
-                  target={item.external ? "pos_display" : undefined}
+                  href={item.external && locked ? "/subscription" : item.href}
+                  target={item.external && !locked ? "pos_display" : undefined}
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "group flex h-9 items-center gap-3 rounded-lg px-2 text-sm font-medium transition-colors",
@@ -69,6 +73,7 @@ function NavLinks({ collapsed }: { collapsed: boolean }) {
                     )}
                   />
                   {!collapsed && <span className="truncate">{item.label}</span>}
+                  {!collapsed && locked && <Lock className="text-sidebar-foreground/40 ml-auto size-3.5" aria-label="Not in your plan" />}
                 </Link>
               );
               return collapsed ? (
@@ -173,10 +178,11 @@ function UserMenu() {
   );
 }
 
-/** Owner pages opened by a cashier (typed URL, old bookmark) explain instead of failing on 403s. */
-function OwnerOnly({ children }: { children: React.ReactNode }) {
+/** Pages this person or this plan cannot open explain why, instead of failing on 403s and 402s. */
+function PageGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { isOwner } = useAuth();
+  const plan = useSubscription().data;
   const page = NAV.flatMap((g) => g.items).find((i) => pathname === i.href || pathname.startsWith(i.href + "/"));
   if (page?.owner && !isOwner) {
     return (
@@ -193,6 +199,7 @@ function OwnerOnly({ children }: { children: React.ReactNode }) {
       />
     );
   }
+  if (page?.feature && plan && !plan.features.includes(page.feature)) return <PlanLocked label={page.label} />;
   return children;
 }
 
@@ -260,10 +267,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <ThemeMenu />
           <UserMenu />
         </header>
+        <PlanBanner />
         <main className="flex min-w-0 flex-1 flex-col max-md:pb-[calc(4rem+env(safe-area-inset-bottom))]">
           {/* a soft fade between screens on phones; opacity only, so fixed bars inside stay put */}
           <div key={pathname} className="flex min-w-0 flex-1 flex-col max-md:animate-[page-in_180ms_ease-out]">
-            <OwnerOnly>{children}</OwnerOnly>
+            <PageGate>{children}</PageGate>
           </div>
         </main>
         <MobileTabBar />

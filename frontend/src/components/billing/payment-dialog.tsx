@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { UpiQr } from "@/components/upi-qr";
 import { errorText } from "@/lib/api";
 import { money, rupeesText, toPaise } from "@/lib/money";
+import { useFeature } from "@/lib/subscription";
 import type { Customer, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +46,9 @@ export function PaymentDialog({
   settings: Settings;
   onPay: (p: Payment) => Promise<void>;
 }) {
+  const credit = useFeature("credit");
+  const qrOn = useFeature("display");
+  const upiId = qrOn ? settings.upi_id : "";
   const [v, setV] = useState<Record<Mode, string>>({ cash: "", upi: "", card: "", credit: "" });
   const [tender, setTender] = useState("");
   const [ref, setRef] = useState("");
@@ -125,7 +129,8 @@ export function PaymentDialog({
         >
           <div className="flex flex-col gap-3">
             {MODES.map(({ key, label, icon: Icon }) => {
-              const disabled = key === "credit" && !customer;
+              const noCredit = key === "credit" && !credit;
+              const disabled = noCredit || (key === "credit" && !customer);
               return (
                 <div key={key} className="flex items-center gap-2">
                   <Button
@@ -146,7 +151,7 @@ export function PaymentDialog({
                       className="tabular h-11 pl-7 text-right text-base"
                       value={v[key]}
                       disabled={disabled}
-                      placeholder={disabled ? "Select a customer first" : "0"}
+                      placeholder={noCredit ? "Not in your plan" : disabled ? "Select a customer first" : "0"}
                       onChange={(e) => setV((x) => ({ ...x, [key]: e.target.value }))}
                       onFocus={(e) => e.target.select()}
                     />
@@ -215,12 +220,12 @@ export function PaymentDialog({
           <div
             className={cn(
               "bg-muted/50 flex flex-col items-center justify-center gap-2 rounded-xl p-3 text-center",
-              !(settings.upi_id && (paise.upi ?? 0) > 0) && "max-md:hidden",
+              !(upiId && (paise.upi ?? 0) > 0) && "max-md:hidden",
             )}
           >
-            {settings.upi_id && (paise.upi ?? 0) > 0 ? (
+            {upiId && (paise.upi ?? 0) > 0 ? (
               <>
-                <UpiQr upiId={settings.upi_id} shop={settings.shop_name} amount={paise.upi ?? 0} className="w-full max-w-44" />
+                <UpiQr upiId={upiId} shop={settings.shop_name} amount={paise.upi ?? 0} className="w-full max-w-44" />
                 <p className="text-xs font-medium">Scan to pay {money(paise.upi ?? 0)}</p>
                 <p className="text-muted-foreground text-[11px]">Check the money arrived in your UPI app before creating the bill.</p>
               </>
@@ -228,7 +233,7 @@ export function PaymentDialog({
               <>
                 <QrCode className="text-muted-foreground size-8" />
                 <p className="text-muted-foreground text-xs">
-                  {settings.upi_id ? "Enter a UPI amount to show the payment QR." : "Add your UPI ID in Settings to show a payment QR."}
+                  {upiId ? "Enter a UPI amount to show the payment QR." : qrOn ? "Add your UPI ID in Settings to show a payment QR." : "The payment QR is not in your plan."}
                 </p>
               </>
             )}

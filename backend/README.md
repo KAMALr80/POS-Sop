@@ -8,6 +8,7 @@ REST API behind the Next.js app in `../frontend`. See the root `README-v2.md` fo
   GST rate: percent (`5`, `18`, `0.25`). Prices include GST.
 - Auth: `POST /api/login {name, pin}` returns `{token, user}`; send `Authorization: Bearer <token>`.
   Tokens last 14 hours (`SANCTUM_EXPIRATION`). Disabling a user or changing their PIN logs them out.
+- `402` means the plan does not include it or has ended: middleware `plan` and `plan:<feature>` (`app/Support/Features.php`).
 - Owner-only routes are marked in `routes/api.php` and refuse cashiers with 403.
 
 ## Main routes
@@ -22,6 +23,8 @@ REST API behind the Next.js app in `../frontend`. See the root `README-v2.md` fo
 | Purchases* | `GET/POST purchases`, `POST purchases/{id}/cancel` |
 | Cash | `GET shift`, `POST shift/open`, `POST shift/close`, `GET/POST expenses`, `DELETE expenses/{id}`* |
 | Reports* | `GET dashboard?days=7|14|30`, `GET reports/summary`, `GET reports/analytics`, `GET reports/daybook`, `GET reorder`, `GET expiring`, `POST expiring/{id}/clear`, `GET audit` |
+| Subscription | `GET subscription`, `GET subscription/overview`*, `POST subscription/quote`*, `POST subscription/checkout`*, `POST subscription/orders/{id}/paid`*, `POST subscription/orders/{id}/cancel`*, `GET subscription/orders/{id}/invoice`* |
+| Provider console | `admin/*`, with its own login (`POST admin/login`); a shop token gets 401 |
 | Admin | `GET settings`, `PUT settings`*, `GET/POST users`*, `PUT users/{id}`*, `GET backup`* |
 
 \* owner only
@@ -31,6 +34,7 @@ REST API behind the Next.js app in `../frontend`. See the root `README-v2.md` fo
 php artisan migrate --force            # create / upgrade tables
 php artisan pos:setup-code             # one-time code for first setup from another device
 php artisan pos:import-sqlite ../data/pos.db   # move version 1 data into MySQL
+php artisan pos:admin <email>          # create the console login, or set a new password
 php artisan pos:backup                 # SQL backup now (storage/app/backups, newest 60 kept)
 php artisan pos:restore <file.sql>     # replace the database with a backup
 php artisan schedule:work              # keeps the twice-daily automatic backup running

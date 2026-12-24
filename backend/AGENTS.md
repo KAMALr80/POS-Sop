@@ -10,6 +10,9 @@ Every business rule here is a port of it; tests/fixtures/golden.json holds vecto
 - Bill creation (SaleService::create) is idempotent on request_id and gets consecutive invoice numbers per
   financial year from doc_counters under a row lock. MySQL runs at READ COMMITTED (config/database.php).
 - Permissions are route middleware: `pos` (logged-in, active) and `owner`. PermissionTest checks every route.
+- Subscriptions: SubscriptionService (shop side, state and limits) and PlatformService (provider console). A new feature
+  needs a key in Support/Features, `plan:<key>` on its routes, and a probe in SubscriptionTest. Provider tables are left out
+  of the shop's backups (BackupService::PLATFORM), so do not add foreign keys from them to shop tables.
 - Tests need MySQL 8 or MariaDB 10.11+ (database pos_test, credentials from .env): `php artisan test`.
   SQL must work on both: MariaDB rejects a GROUP BY expression repeated in SELECT, so group by a plain column.
 - `php artisan pos:demo-data` fills an EMPTY database with a demo shop and weeks of sales (it refuses a

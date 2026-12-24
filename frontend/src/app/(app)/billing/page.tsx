@@ -32,6 +32,7 @@ import { addItem, bestPrice, cartStore, newCart, publishDisplay, totals, updateL
 import { counterName } from "@/lib/counter";
 import { LOOSE_UNITS, lineAmount, money, qtyText, rupeesText, toMilli, toPaise, when } from "@/lib/money";
 import { loyaltyOn, pointValuePaise, useCustomers, useHeld, useItems, useSettings } from "@/lib/queries";
+import { useFeature } from "@/lib/subscription";
 import type { Cart, CartLine, Item, Sale } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -204,10 +205,11 @@ export default function BillingPage() {
   });
   const t = useMemo(() => (cart ? totals(cart, pointValue) : null), [cart, pointValue]);
 
+  const screenOn = useFeature("display");
   // customer screen follows the cart; after payment it shows "paid" until the next item is scanned
   const lastPaid = useRef<{ invoice: string; total: number } | undefined>(undefined);
   useEffect(() => {
-    if (!cart || !t || !settings.data) return;
+    if (!screenOn || !cart || !t || !settings.data) return;
     if (cart.lines.length) lastPaid.current = undefined;
     publishDisplay({
       shop: settings.data.shop_name,
@@ -218,7 +220,7 @@ export default function BillingPage() {
       lines: cart.lines.map((l) => ({ name: l.name, qty: l.qty, unit: l.unit, price: l.price, amount: lineAmount(l.qty, l.price) })),
       paid: lastPaid.current,
     });
-  }, [cart, t, settings.data]);
+  }, [screenOn, cart, t, settings.data]);
 
   const anyDialog = payOpen || clearOpen || custOpen || !!receipt;
   const add = (it: Item) => {

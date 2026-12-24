@@ -85,6 +85,7 @@ import {
   when,
 } from "@/lib/money";
 import { useItems } from "@/lib/queries";
+import { useFeature } from "@/lib/subscription";
 import type { Item, StockMove } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -119,6 +120,7 @@ const offerOn = (i: Item) => {
 
 export default function InventoryPage() {
   const { isOwner } = useAuth();
+  const canImport = useFeature("import");
   const qc = useQueryClient();
   const items = useItems();
   const [q, setQ] = useState("");
@@ -236,9 +238,11 @@ export default function InventoryPage() {
                   setImportRows(rows);
                 }}
               />
-              <Button variant="outline" onClick={() => file.current?.click()}>
-                <Upload /> Import CSV
-              </Button>
+              {canImport && (
+                <Button variant="outline" onClick={() => file.current?.click()}>
+                  <Upload /> Import CSV
+                </Button>
+              )}
               <Button
                 variant="outline"
                 onClick={exportCsv}

@@ -43,7 +43,7 @@ function LoginForm({ onDone }: { onDone: (s: Session) => void }) {
         }
       }}
     >
-      <TextField label="Name" value={name} onChange={setName} autoFocus required className="[&_input]:h-11" />
+      <TextField label="Name or email" value={name} onChange={setName} autoFocus required className="[&_input]:h-11" />
       <TextField label="PIN or password" type="password" value={pin} onChange={setPin} required className="[&_input]:h-11" />
       {error && (
         <Alert variant="destructive">

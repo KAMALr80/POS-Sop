@@ -10,6 +10,7 @@ use App\Services\PartyService;
 use App\Services\PurchaseService;
 use App\Services\ReportService;
 use App\Services\SaleService;
+use App\Services\SubscriptionService;
 use App\Support\Pos;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
@@ -128,6 +129,7 @@ class DemoData extends Command
             Carbon::setTestNow();
             CarbonImmutable::setTestNow();
         }
+        SubscriptionService::startTrial(); // from today, not from the first made-up day
         $this->info(sprintf('Demo shop ready: %d bills over %d days. Log in as Owner (PIN 1234), Asha (5678) or Ravi (4321).',
             DB::table('sales')->count(), $days));
 

@@ -243,6 +243,7 @@ export interface CustomerProfile {
 }
 
 export interface StaffUser {
+  email: string;
   id: number;
   name: string;
   role: Role;
@@ -410,4 +411,105 @@ export interface AuditRow {
   action: string;
   detail: string;
   user: string;
+}
+
+// ---------- subscription ----------
+
+export type FeatureKey = "credit" | "register" | "reports" | "purchase" | "loyalty" | "stocktake" | "reorder" | "display" | "import" | "analytics" | "audit";
+export type Phase = "trial" | "active" | "grace" | "locked";
+
+export interface SubscriptionStatus {
+  phase: Phase;
+  suspended: boolean;
+  trial: boolean;
+  plan_name: string;
+  features: FeatureKey[];
+  expires_at: string;
+  days_left: number;
+  grace_left: number;
+  waiting: boolean;
+  rejected: { order_no: string; reason: string } | null;
+  admin_managed: boolean;
+}
+
+export interface Plan {
+  id: number;
+  code: string;
+  name: string;
+  tagline: string;
+  price: number;
+  period_days: number;
+  features: FeatureKey[];
+  max_users: number;
+  max_items: number;
+  max_counters: number;
+  level: number;
+  popular: boolean;
+  active: boolean;
+}
+
+export interface SubscriptionState {
+  plan: Plan;
+  phase: Phase;
+  suspended: boolean;
+  trial: boolean;
+  starts_at: string;
+  expires_at: string;
+  days_left: number;
+  grace_left: number;
+}
+
+export type OrderStatus = "created" | "submitted" | "approved" | "rejected" | "cancelled";
+
+export interface Quote {
+  plan_id: number;
+  plan_name: string;
+  period_days: number;
+  price: number;
+  credit: number;
+  discount: number;
+  coupon_code: string;
+  amount: number;
+}
+
+export interface SubscriptionOrder extends Quote {
+  id: number;
+  order_no: string;
+  invoice_no: string | null;
+  gst_bp: number;
+  status: OrderStatus;
+  utr: string;
+  note: string;
+  reason: string;
+  user_name: string;
+  created_at: string;
+  submitted_at: string | null;
+  decided_at: string | null;
+  decided_by: string;
+}
+
+export interface FeatureInfo {
+  key: FeatureKey;
+  label: string;
+}
+
+export interface SubscriptionOverview {
+  state: SubscriptionState;
+  usage: { users: number; items: number; counters: number };
+  plans: Plan[];
+  features: FeatureInfo[];
+  always: string[];
+  open: SubscriptionOrder | null;
+  orders: SubscriptionOrder[];
+  can_pay: boolean;
+  pay: { upi_id: string; payee: string; qr_image: string };
+  contact: { phone: string; whatsapp: string };
+}
+
+export interface SubscriptionInvoice {
+  order: SubscriptionOrder;
+  taxable: number;
+  gst: number;
+  vendor: { name: string; gstin: string; address: string };
+  shop: { name: string; address: string; gstin: string };
 }

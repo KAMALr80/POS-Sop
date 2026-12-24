@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Ellipsis, LogOut, Monitor, Moon, Store, Sun } from "lucide-react";
+import { Ellipsis, Lock, LogOut, Monitor, Moon, Store, Sun } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -12,6 +12,7 @@ import { get } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useIsClient } from "@/lib/client";
 import { counterName } from "@/lib/counter";
+import { useSubscription } from "@/lib/subscription";
 import type { Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -125,6 +126,7 @@ function MoreSheet({ open, onOpenChange, skip }: { open: boolean; onOpenChange: 
   const { user, isOwner, signOut } = useAuth();
   const { theme, setTheme } = useTheme();
   const counter = useIsClient() ? counterName() : "";
+  const plan = useSubscription().data;
   const close = () => onOpenChange(false);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -151,22 +153,28 @@ function MoreSheet({ open, onOpenChange, skip }: { open: boolean; onOpenChange: 
           {ALL.filter((i) => (!i.owner || isOwner) && BUILT.has(i.href) && !skip.includes(i.href)).map((item) => {
             const Icon = item.icon;
             const active = !item.external && isActive(pathname, item.href);
+            const locked = !!item.feature && !!plan && !plan.features.includes(item.feature);
             return (
               <Link
                 key={item.href}
-                href={item.href}
-                target={item.external ? "pos_display" : undefined}
+                href={item.external && locked ? "/subscription" : item.href}
+                target={item.external && !locked ? "pos_display" : undefined}
                 onClick={close}
                 aria-current={active ? "page" : undefined}
                 className="flex flex-col items-center gap-1.5 rounded-2xl px-0.5 py-1.5 text-center text-[11px] leading-tight font-medium transition active:scale-95"
               >
                 <span
                   className={cn(
-                    "grid size-13 place-items-center rounded-2xl transition-colors",
+                    "relative grid size-13 place-items-center rounded-2xl transition-colors",
                     active ? "bg-primary text-primary-foreground shadow-primary/30 shadow-md" : "bg-primary/10 text-primary",
                   )}
                 >
-                  <Icon className="size-6" />
+                  <Icon className={cn("size-6", locked && "opacity-50")} />
+                  {locked && (
+                    <span className="bg-background text-muted-foreground absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full border">
+                      <Lock className="size-3" aria-label="Not in your plan" />
+                    </span>
+                  )}
                 </span>
                 <span className={cn("line-clamp-2", active && "text-primary")}>{item.label}</span>
               </Link>

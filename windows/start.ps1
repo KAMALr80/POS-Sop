@@ -27,6 +27,11 @@ function UpOk {
     # /up is Laravel's health page; version 1 of the POS has none
     try { return (Invoke-WebRequest -Uri "http://127.0.0.1:$ApiPort/up" -UseBasicParsing -TimeoutSec 15).StatusCode -eq 200 } catch { return $false }
 }
+function UpOkOurs {
+    # this POS answers its own boot address even when MySQL is down (with a 500); other programs give 404
+    try { Invoke-WebRequest -Uri "http://127.0.0.1:$ApiPort/api/boot" -UseBasicParsing -TimeoutSec 15 | Out-Null; return $true }
+    catch { return ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 500) }
+}
 function ApiAnswers {
     # /api/boot also needs MySQL
     if (-not (UpOk)) { return $false }
@@ -64,11 +69,20 @@ foreach ($cmd in @("php", "node")) {
 }
 if (Listening $WebPort) { Fail "Port $WebPort is already in use. Is the POS already running in another window?" }
 
-$env:API_URL = "http://127.0.0.1:$ApiPort"
 $env:PORT = "$WebPort"
 $env:NODE_ENV = "production"
 $env:NEXT_TELEMETRY_DISABLED = "1"
 Remove-Item Env:HOST -ErrorAction SilentlyContinue   # listen on every network card, for the other counters
+
+# another program (version 1, another Laravel project) has the API port: use the next free one
+if (-not $PSBoundParameters.ContainsKey("ApiPort") -and (Listening $ApiPort) -and -not (ApiAnswers) -and -not (UpOkOurs)) {
+    $free = 8010..8030 | Where-Object { -not (Listening $_) } | Select-Object -First 1
+    if ($free) {
+        Write-Host "Port $ApiPort is used by another program; the API uses port $free instead."
+        $ApiPort = $free
+    }
+}
+$env:API_URL = "http://127.0.0.1:$ApiPort"
 
 $api = $null; $scheduler = $null; $web = $null
 try {

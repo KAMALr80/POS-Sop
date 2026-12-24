@@ -78,7 +78,9 @@ Data is in `data/pos.db`, with daily copies in `data/backups/`. Once a week use 
 
 Third-party code in `static/vendor/`, both MIT: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase, [JsBarcode](https://github.com/lindell/JsBarcode) by Johan Lindell.
 
-## Subscriptions and admin console (new)
+## Subscriptions and admin console
+
+Version 2 (Laravel, MySQL, Next.js) has the newer and fuller form of this: see `README-v2.md`. In version 1:
 
 * **Owner screen:** *Subscription* tab with plan cards, coupon code, a UPI QR with the exact amount, UTR entry, payment history and printable invoices. A banner shows trial / renewal / expiry status.
 * **Admin console:** open `http://<server>:8000/admin`. Create the admin account once, on the server computer, or start the server with `POS_ADMIN_EMAIL` and `POS_ADMIN_PASSWORD` set. The admin approves or rejects payments, edits plans and features, creates coupons, sets the UPI ID or uploads a QR image, grants / extends / suspends a plan, and changes the email and password of the shop owner and cashiers. Only the admin can change the owner's password.

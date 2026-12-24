@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { errorText, post, put } from "@/lib/api";
+import { useFeature } from "@/lib/subscription";
 import { LOOSE_UNITS, UNITS, qtyText, rupeesText, toMilli, toPaise } from "@/lib/money";
 import type { Item } from "@/lib/types";
 
@@ -74,6 +75,7 @@ export function ItemForm({
   onSaved?: (s: SavedItem) => void;
 }) {
   const qc = useQueryClient();
+  const offers = useFeature("loyalty");
   const [f, setF] = useState<Form>(fill(null));
   const [error, setError] = useState("");
   const [filledFor, setFilledFor] = useState<number>(-1);
@@ -208,14 +210,16 @@ export function ItemForm({
             <TextField label="Low-stock alert below" value={f.min_stock} onChange={set("min_stock")} inputMode="decimal" placeholder="0 = no alert" />
           </fieldset>
 
-          <fieldset className="grid grid-cols-2 gap-3 border-t pt-4 sm:grid-cols-3">
-            <legend className="text-muted-foreground mb-1 text-xs font-medium tracking-wide uppercase">Offers (optional)</legend>
-            <MoneyField label="Offer price ₹" value={f.offer_price} onChange={set("offer_price")} className="col-span-2 sm:col-span-1" />
-            <TextField label="Offer from" type="date" value={f.offer_from} onChange={set("offer_from")} />
-            <TextField label="Offer until" type="date" value={f.offer_to} onChange={set("offer_to")} />
-            <TextField label="Bulk quantity" value={f.bulk_qty} onChange={set("bulk_qty")} inputMode="decimal" placeholder="e.g. 6" />
-            <MoneyField label="Price each at bulk quantity ₹" value={f.bulk_price} onChange={set("bulk_price")} className="col-span-2" />
-          </fieldset>
+          {offers && (
+            <fieldset className="grid grid-cols-2 gap-3 border-t pt-4 sm:grid-cols-3">
+              <legend className="text-muted-foreground mb-1 text-xs font-medium tracking-wide uppercase">Offers (optional)</legend>
+              <MoneyField label="Offer price ₹" value={f.offer_price} onChange={set("offer_price")} className="col-span-2 sm:col-span-1" />
+              <TextField label="Offer from" type="date" value={f.offer_from} onChange={set("offer_from")} />
+              <TextField label="Offer until" type="date" value={f.offer_to} onChange={set("offer_to")} />
+              <TextField label="Bulk quantity" value={f.bulk_qty} onChange={set("bulk_qty")} inputMode="decimal" placeholder="e.g. 6" />
+              <MoneyField label="Price each at bulk quantity ₹" value={f.bulk_price} onChange={set("bulk_price")} className="col-span-2" />
+            </fieldset>
+          )}
 
           {error && (
             <Alert variant="destructive">

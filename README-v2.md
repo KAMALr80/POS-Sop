@@ -81,8 +81,7 @@ backup scheduler.
 | 3000 | the POS web app (counters open this) |
 | 8000 | the API, on this computer only |
 
-Version 1 also uses port 8000. Stop version 1 before starting version 2, or start with
-`windows\start.bat -ApiPort 8010`. Change the web port with `windows\start.bat -WebPort 3001`.
+If another program already uses port 8000, `start.bat` picks a free port from 8010 for the API by itself. Change the web port with `windows\start.bat -WebPort 3001`.
 
 ## B. With Docker (optional)
 
@@ -137,6 +136,35 @@ Notes:
    refuses them for cashiers even if someone calls it directly.
 3. **Inventory:** add items, or import a CSV (export first to get the format).
 4. Confirm each item's **GST % and HSN** with your accountant. The software does not choose rates.
+
+## Subscriptions and the admin console
+The POS provider (you, if you sell this POS) has a separate console at `http://<server>:3000/admin`.
+
+**First time:** open `/admin` on the server computer and create the admin account. From another device, or with
+Docker, run `php artisan pos:admin you@example.com` in the `backend` folder; the same command sets a new password
+if it is forgotten. Do this before handing the computer to the shop: until then anyone sitting at it could.
+
+1. **UPI and alerts:** enter your UPI ID (the shop then gets a QR with the exact amount), or upload a QR picture.
+   Add a phone and WhatsApp number for the shop's Call and WhatsApp buttons.
+2. The owner opens **Subscription**, chooses a plan, scans the QR, pays, and enters the 12-digit UTR.
+3. The console rings and shows the payment. **Find it in your bank or UPI app first**: software cannot check a UPI
+   payment. Then approve or reject. An approved plan switches on by itself on every counter.
+
+| Rule | How it works |
+|---|---|
+| Plans | Starter ₹999 for 90 days, Business ₹4,999 and Enterprise ₹15,000 for a year. Prices, days, features and limits are edited under **Plans** |
+| Locks | Checked by the API, not only hidden: features, users, items, and counters per day |
+| Trial | 14 days with every feature |
+| After the end | 7 grace days, then view-only: no billing, but data, backup, closing the cash register and renewing still work |
+| Upgrade | Unused days of the current plan come off the price. A lower plan can start after the current one ends |
+| Logins | Owner email and password are changed only in the console. The owner still manages cashiers |
+| Backups | The backup an owner downloads has no provider data, and restoring one does not change the subscription |
+
+**Phone alerts:** install the free [ntfy](https://ntfy.sh) app, subscribe to a long secret name and enter
+`https://ntfy.sh/<that name>` in the console. Anyone who knows the name can read the alerts.
+
+**Limits:** one installation is one shop, so each shop has its own console. The program runs on the shop's own
+computer; someone with full control of that computer could change its database.
 
 ## Moving from version 1
 Everything comes across: items, stock history, bills with their invoice numbers, returns, customers and
