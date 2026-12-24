@@ -79,6 +79,8 @@ echo ($maria ? '' : 'MySQL ')."$version: database '$name' is ready.\n";
     }
 }
 
+if (PosIsOpen) { Fail "The POS is running. Close its window first, then run this again." }
+
 Step "Checking XAMPP, PHP, Composer and Node.js"
 $tools = UseTools
 $phpVersion = Ask "php" @("-r", "echo PHP_VERSION;")

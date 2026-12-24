@@ -51,6 +51,10 @@ jobs:
         shell: powershell
         run: |
           & powershell -NoProfile -ExecutionPolicy Bypass -File windows\install.ps1
+          if ($LASTEXITCODE -eq 0) { "It must refuse while the POS is open"; exit 1 }
+          & taskkill /T /F /PID (Get-Content windows\logs\start.pid)
+          Start-Sleep 3
+          & powershell -NoProfile -ExecutionPolicy Bypass -File windows\install.ps1
           exit $LASTEXITCODE
       - if: always()
         shell: powershell

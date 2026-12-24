@@ -21,6 +21,13 @@ function StartLog([string]$name) {
 function Listening([int]$port) {
     return [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)
 }
+# start.ps1 leaves its process number here, so an update can tell that the POS is still open
+$pidFile = Join-Path $logDir "start.pid"
+function PosIsOpen {
+    if (-not (Test-Path $pidFile)) { return $false }
+    $p = Get-Process -Id ([int](Get-Content $pidFile)) -ErrorAction SilentlyContinue
+    return [bool]($p -and $p.ProcessName -like "powershell*")
+}
 function WaitFor([scriptblock]$test, [int]$seconds) {
     $until = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $until) {

@@ -12,6 +12,8 @@ param(
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "common.ps1")
 StartLog "start"
+if (PosIsOpen) { Fail "The POS from this folder is already running in another window." }
+[IO.File]::WriteAllText($pidFile, "$PID")
 $logs = Join-Path $backend "storage\logs"
 $Host.UI.RawUI.WindowTitle = "Kirana POS"
 
@@ -105,6 +107,7 @@ try {
         if ($web.HasExited) { Write-Host "$(Get-Date -Format T)  Web app stopped; starting it again." -ForegroundColor Yellow; $web = StartWeb }
     }
 } finally {
+    Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
     StopTree $web
     StopTree $scheduler
     StopTree $api
