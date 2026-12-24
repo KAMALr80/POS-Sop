@@ -1,0 +1,124 @@
+# Kirana POS version 2 on the shop's server computer: MySQL, the API, the backup scheduler and the
+# web app. Every counter opens http://<this computer's IP>:3000 in a browser.
+#
+#   copy .env.example .env            (Linux/Mac: cp .env.example .env), then set both passwords
+#   docker compose up -d --build
+#   docker compose logs api           shows the first-time setup code
+#
+# Only the web app's port is published. MySQL and the API are reachable only inside this compose
+# network. Data lives in the volumes below; backups appear in the ./backups folder.
+# See README-v2.md for importing version 1 data, backups and updates.
+
+name: kirana-pos
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-api-env: &api-env
+  APP_NAME: Kirana POS
+  APP_URL: http://localhost
+  APP_TIMEZONE: Asia/Kolkata
+  TZ: Asia/Kolkata
+  # empty: a key is made on first start and kept in the api-storage volume
+  APP_KEY: ${APP_KEY:-}
+  DB_CONNECTION: mysql
+  DB_HOST: mysql
+  DB_PORT: "3306"
+  DB_DATABASE: pos
+  DB_USERNAME: pos
+  DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env (copy .env.example to .env first)}
+  SANCTUM_EXPIRATION: "840"
+  # Only the web container may say which device a request came from (X-Forwarded-For).
+  TRUSTED_PROXIES: ${POS_NET_PREFIX:-10.89.77}.10
+  SESSION_DRIVER: file
+  CACHE_STORE: database
+  QUEUE_CONNECTION: sync
+  MAIL_MAILER: log
+  POS_BACKUP_DIR: /backups
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env (copy .env.example to .env first)}
+      MYSQL_DATABASE: pos
+      MYSQL_USER: pos
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env (copy .env.example to .env first)}
+      TZ: Asia/Kolkata
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      # TCP ping: fails while the first-start initialisation runs with networking off. That first
+      # start can take several minutes on a hard disk; later starts take seconds.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15m
+      start_interval: 5s
+    networks: [pos]
+    logging: *logging
+
+  api:
+    build: ./backend
+    image: kirana-pos-api
+    restart: unless-stopped
+    environment: *api-env
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      - api-storage:/var/www/html/storage
+      - ./backups:/backups
+      # put a COPY of version 1's data/pos.db here to import it (see README-v2.md)
+      - ./import:/import:ro
+    networks: [pos]
+    logging: *logging
+
+  scheduler:
+    image: kirana-pos-api
+    pull_policy: never
+    command: ["scheduler"]
+    restart: unless-stopped
+    environment: *api-env
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - api-storage:/var/www/html/storage
+      - ./backups:/backups
+    healthcheck:
+      disable: true
+    networks: [pos]
+    logging: *logging
+
+  web:
+    build: ./frontend
+    image: kirana-pos-web
+    restart: unless-stopped
+    environment:
+      API_URL: http://api
+      TZ: Asia/Kolkata
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      pos:
+        ipv4_address: ${POS_NET_PREFIX:-10.89.77}.10
+    logging: *logging
+
+networks:
+  pos:
+    ipam:
+      config:
+        - subnet: ${POS_NET_PREFIX:-10.89.77}.0/24
+
+volumes:
+  mysql-data:
+  api-storage:
