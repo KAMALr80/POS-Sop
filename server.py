@@ -222,7 +222,8 @@ class Handler(BaseHTTPRequestHandler):
                     if d.get("email"):
                         c.execute("UPDATE users SET email=? WHERE id=?", (admin.check_email(d["email"]), uid))
                     logic.settings_save(c, {"id": uid}, {k: d[k] for k in ("shop_name", "gstin", "scheme") if k in d})
-                    return self.send(200, new_session(c, uid))
+                    result = new_session(c, uid)
+                return self.send(200, result)
             if path.startswith("/api/admin/"):
                 return self.send(200, self.admin_api(method, path, query))
             if method == "POST" and path == "/api/login":
